@@ -587,4 +587,15 @@ t('a bypassed move lands where it was put: not offered, prereqs missing or a sum
   const pv = MODEL.previewChange(p, {}, { type: 'move', code: 'ZZ 32', term: 'WI27', force: true });
   assert.deepEqual(pv.opts.force, { 'ZZ 32': true }); assert.deepEqual(MODEL.previewChange(p, pv.opts, { type: 'unmove', code: 'ZZ 32' }).opts.force, {});
 });
+t('an in-progress class in a choice requirement can be unselected: the requirement reopens with it back among the options', () => {
+  const R = DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/real-ls-environmental-science-transfer.json', import.meta.url), 'utf8')));
+  const k = 'SOCIAL SCIENCES / HUMANITIES REQUIREMENTS|TWO UPPER DIVISION COURSES|0', a = MODEL.build(R, {});
+  assert.deepEqual(a.nodes.find(x => x.code === 'ENVIRON 155').countsFor.map(g => g.key), [k]);
+  assert.deepEqual(a.nodes.find(x => x.code === 'GEOG 7').countsFor, []); // a requirement with no choice offers no unselect
+  const b = MODEL.previewChange(R, {}, { type: 'drop', code: 'ENVIRON 155' }), g = b.after.groups.find(x => x.key === k);
+  assert.equal(g.need, a.groups.find(x => x.key === k).need + 1); assert.ok(g.options.includes('ENVIRON 155'));
+  assert.ok(!b.after.current.includes('ENVIRON 155')); assert.ok(!b.after.nodes.some(x => x.code === 'ENVIRON 155' && x.status === 'ip'));
+  assert.deepEqual(MODEL.previewChange(R, b.opts, { type: 'undrop', code: 'ENVIRON 155' }).opts.drops, {});
+  assert.ok(R.taken['ENVIRON 155']); // the parsed audit itself is untouched
+});
 console.log(n + ' passed');
