@@ -278,7 +278,7 @@
   const aText = (code, term) => (want(code), (MODEL.gradeFor(code, term) || {}).text || '');
   const seatTag = o => o.seats ? `${o.seats} · ` : '';
   const enrolledChip = (c, term, nm) => { const n = nm[c] || {};
-    return `<div class="pwrap" draggable="true" data-drag="${esc(c)}" data-from="${esc(term)}"><button class="pchip s-enrolled" data-node="${esc(c)}" title="Enrolled for ${esc(term)}. Drag to move it to another quarter."><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc(n.units ?? '')} u · enrolled${n.movedFrom ? ' · moved from ' + esc(n.movedFrom) : ''}</small></button></div>`; };
+    return `<div class="pwrap" draggable="true" data-drag="${esc(c)}" data-from="${esc(term)}"><button class="pchip s-${esc(shown(n))}" data-node="${esc(c)}" title="${esc(STATUS[shown(n)])} (from your audit). Drag to move it to another quarter."><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc(n.units ?? '')} u · ${esc(STATUS[shown(n)].toLowerCase())}${n.movedFrom ? ' · moved from ' + esc(n.movedFrom) : ''}</small></button></div>`; };
   const enrolledChips = (t, nm) => (t.enrolled || []).map(c => enrolledChip(c, t.term, nm)).join('');
   const termOptions = (x, term) => !x || !x.options.length ? '' : `<details class="alts" open><summary>${x.options.length} course${x.options.length === 1 ? '' : 's'} you could take in ${esc(term)}, most A's first${x.options.some(o => o.seats) ? ', full classes last' : ''}</summary><div class="optlist tall">` +
     x.options.slice(0, 200).map(o => optRow(x.groupKey, o.code, `${o.rec ? 'recommended · ' : ''}${seatTag(o)}${o.title} · ${o.units} u${o.grade ? ' · ' + o.grade.text : ''}`, 'select', o.rec ? 'rec' : '', undefined, term)).join('') +
