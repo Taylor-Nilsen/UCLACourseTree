@@ -61,7 +61,7 @@
   const saved = store.get('dars.opts') || {};
   const S = {
     parsed: null, model: null, tab: 'tree', zoom: 1, detail: null,
-    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer, expected: saved.expected || '', force: saved.force || {} },
+    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer, expected: saved.expected || '', force: saved.force || {}, drops: saved.drops || {} },
     altOpen: {}, filters: {}, conflictFrom: null /* { code, term } while the user selects the other class */, modal: null,
   };
 
@@ -84,7 +84,7 @@
     const parsed = DARS.parse(lines); // never throws; ok:false carries a reason
     S.diag = { parsed, lines };
     if (!parsed.ok) { showError(parsed.reason); $('#error').insertAdjacentHTML('beforeend', ' ' + DIAG); return; }
-    if (fresh) { S.opts.choices = {}; S.opts.defers = {}; S.opts.pins = {}; S.opts.force = {}; S.opts.conflicts = []; S.detail = null; S.conflictFrom = null; S.nextTerm = null; }
+    if (fresh) { S.opts.choices = {}; S.opts.defers = {}; S.opts.pins = {}; S.opts.force = {}; S.opts.drops = {}; S.opts.conflicts = []; S.detail = null; S.conflictFrom = null; S.nextTerm = null; }
     S.parsed = parsed;
     store.set('dars.lines', lines); saveOpts();
     rebuild();
@@ -97,7 +97,7 @@
     render();
   }
 
-  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer, expected: S.opts.expected, force: S.opts.force });
+  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer, expected: S.opts.expected, force: S.opts.force, drops: S.opts.drops });
   // Drop constraints the model could not honor (a move it couldn't make, an ignored defer or conflict), so "Your scheduling
   // constraints" only lists ones in force. Returns the model rebuilt without them.
   function settle(m) {
@@ -563,10 +563,12 @@
   // "Your scheduling constraints": each defer and conflict (with the model's reason) and a × that removes it
   function renderConstraints() {
     const d = Object.entries(S.opts.defers || {}), p = Object.entries(S.opts.pins || {}), cs = S.opts.conflicts || [], res = S.model.conflictResolutions || [], box = $('#constraints');
-    box.hidden = !d.length && !p.length && !cs.length;
+    const dr = Object.keys(S.opts.drops || {});
+    box.hidden = !d.length && !p.length && !cs.length && !dr.length;
     const x = (attrs, label) => `<button type="button" class="cx" ${attrs} aria-label="${esc(label)}" title="${esc(label)}">×</button>`;
     box.innerHTML = box.hidden ? '' : '<h3>Your scheduling constraints</h3><ul>' +
       p.map(([c, t]) => `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}${(S.opts.force || {})[c] ? ' <small class="muted">(checks bypassed)</small>' : ''}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`).join('') +
+      dr.map(c => `<li><span>Unselected <b>${esc(c)}</b> <small class="muted">(enrolled for ${esc((S.parsed.taken[c] || {}).term || '?')}; plan to drop it)</small></span>${x(`data-undrop="${esc(c)}"`, 'Keep ' + c + ' after all')}</li>`).join('') +
       d.map(([c, t]) => `<li><span>Defer <b>${esc(c)}</b> to ${esc(t)} or later</span>${x(`data-undefer="${esc(c)}"`, 'Remove deferral of ' + c)}</li>`).join('') +
       cs.map((c, i) => { const r = res.find(r => r.term === c.term && r.a === c.a && r.b === c.b);
         return `<li><span>Conflict in ${esc(c.term)}: <b>${esc(c.a)}</b> and <b>${esc(c.b)}</b><br><small class="muted">${esc(r ? r.why : 'Ignored: one of these is no longer in the plan.')}</small></span>${x(`data-unconflict="${i}"`, `Remove conflict between ${c.a} and ${c.b}`)}</li>`; }).join('') + '</ul>';
@@ -581,7 +583,7 @@
     const fail = failText(change, r);
     // a move the planner refuses can still be forced: Bypass (bottom left) redoes it with the checks off
     if (fail) { render(); return showToast(fail, null, /move|swapIn/.test(change.type) ? change : null); }
-    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts; S.opts.force = r.opts.force || S.opts.force;
+    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts; S.opts.force = r.opts.force || S.opts.force; S.opts.drops = r.opts.drops || S.opts.drops;
     saveOpts(); S.model = settle(r.after); render();
     const t = change.type === 'move' && S.parsed.taken[change.code], enr = t && (t.status || (t.grade === 'IP' ? 'ip' : 'done')) === 'ip';
     if (enr) return showModal(r.diff, prev, `You are currently enrolled in <b>${esc(change.code)}</b> for ${esc(t.term)}. Moving it to ${esc(change.term)} means dropping it in ${esc(t.term)} and taking it in ${esc(change.term)}.`);
@@ -606,6 +608,7 @@
       const out = ch.type === 'swapIn' && mv.find(x => x.code === ch.out);
       return `Moved ${ch.code} to ${ch.term}.` + (out ? ` ${shortCode(out.code)} moved to ${out.to}.` : '') + (others.length ? ' ' + say(others.filter(x => x.code !== ch.out)) : '');
     }
+    if (ch.type === 'drop') { const n = (r.before.nodes.find(x => x.code === ch.code) || {}); return `Unselected ${ch.code}. Pick another course for ${((n.countsFor || [])[0] || {}).name || 'its requirement'}.`; }
     if (ch.type === 'defer') return own ? `Deferred ${ch.code} to ${own.to}. ${say(others)}`.trim() : `${ch.code} could not be deferred.`;
     const res = (r.after.conflictResolutions || []).find(x => x.term === ch.term && x.a === ch.a && x.b === ch.b);
     if (!res || !res.kept) return res ? res.why : 'Conflict saved.';
@@ -720,6 +723,7 @@
       ${n.fromPath && takenPathOf(n.groupKey) ? partOf(takenPathOf(n.groupKey)) : ''}
       ${n.pickedFor && groupByKey(n.pickedFor) ? `<p class="small">Selected for: ${esc(groupByKey(n.pickedFor).name)} <button class="btn sm" data-group="${esc(n.pickedFor)}">Change selection</button></p>` : ''}
       ${pinned ? `<p><button class="btn primary" ${unselAttrs(n.code)}>Unselect this class</button></p>` : ''}
+      ${n.status === 'ip' && (n.countsFor || []).length ? `<p><button class="btn" data-unenroll="${esc(n.code)}">Unselect and pick another course</button><br><small class="muted">Counts for ${esc(n.countsFor.map(g => g.name.toLowerCase()).join(', '))}. Unselecting plans it as if you drop it and reopens that requirement's options. Undo it from Your scheduling constraints.</small></p>` : ''}
       <dl><dt>Status</dt><dd><i class="badge s-${esc(shown(n))}">${esc(STATUS[shown(n)] || n.status)}</i></dd>
       <dt>Units</dt><dd>${esc(n.units)}</dd>
       ${n.term ? `<dt>${n.enrolled ? 'Enrolled for' : 'Taken'}</dt><dd>${esc(n.term)}</dd>` : ''}${n.planned ? `<dt>Planned</dt><dd>${esc(n.planned)}${n.critical ? ` <span class="crit-t">* ${esc(critText(n))}</span>` : n.slack ? ` <small class="muted">(can slip ${esc(n.slack)}${n.slack >= 4 ? '+' : ''} offered quarter${n.slack === 1 ? '' : 's'})</small>` : ''}</dd>` : ''}
@@ -787,7 +791,7 @@
 
   // ---------- events ----------
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-act],[data-node],[data-group],[data-path],[data-take],[data-change],[data-tab],[data-zoom],[data-sample],[data-close],[data-diag],[data-defer],[data-conflict],[data-cfcancel],[data-undefer],[data-unconflict],[data-toastundo],[data-bypass],[data-toastclose],[data-modal],[data-moveto],[data-unmove]');
+    const t = e.target.closest('[data-act],[data-node],[data-group],[data-path],[data-take],[data-change],[data-tab],[data-zoom],[data-sample],[data-close],[data-diag],[data-defer],[data-conflict],[data-cfcancel],[data-undefer],[data-unenroll],[data-undrop],[data-unconflict],[data-toastundo],[data-bypass],[data-toastclose],[data-modal],[data-moveto],[data-unmove]');
     if (!t) return;
     if (t.dataset.modal) return closeModal(t.dataset.modal === 'undo');
     if (t.dataset.moveto) { closeModal(false); return tryChange({ type: 'move', code: t.dataset.code, term: t.dataset.moveto }); }
@@ -806,6 +810,13 @@
       if (first) first.focus();
       return;
     }
+    if (t.dataset.unenroll) {
+      const n = nodeMap()[t.dataset.unenroll], k = ((n.countsFor || [])[0] || {}).key;
+      tryChange({ type: 'drop', code: n.code });
+      if (k && groupByKey(k)) { S.detail = 'g:' + k; renderDetail(); }
+      return;
+    }
+    if (t.dataset.undrop) return tryChange({ type: 'undrop', code: t.dataset.undrop });
     if (t.dataset.undefer) return tryChange({ type: 'undefer', code: t.dataset.undefer });
     if (t.dataset.unconflict) { const c = S.opts.conflicts[+t.dataset.unconflict]; return c && tryChange({ type: 'unconflict', a: c.a, b: c.b, term: c.term }); }
     if (t.dataset.diag !== undefined) return copyDiag(t);
