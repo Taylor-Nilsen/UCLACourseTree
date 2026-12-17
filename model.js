@@ -95,11 +95,15 @@
     const nowTerm = ipTerms.sort((a, b) => DARS.termIndex(a) - DARS.termIndex(b)).find(t => !over(t)) || parsed.currentTerm, t0 = DARS.termIndex(nowTerm);
     const qOk = t => opts.useSummer || 'FWSU'[t % 4] !== 'U';
     // a class you are enrolled in, dragged to another quarter (opts.pins): taken as if enrolled for that quarter instead
+    // opts.force[code]: a move the user bypassed the checks for. It lands in its quarter whatever the offerings, prerequisites,
+    // conflicts or summer setting say; only a quarter before the current one is still refused.
+    const FORCE = new Set(Object.keys(opts.force || {}).filter(c => (opts.pins || {})[c]));
     const movedEnrolled = new Set();
     for (const [c, term] of Object.entries(opts.pins || {})) {
       const t = taken[c]; if (!t || st(t) !== 'ip' || t.subst) continue;
       const ti = DARS.termIndex(term), off = COURSES[c] ? COURSES[c].off : '?';
-      if (ti == null || ti < t0 || !qOk(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
+      if (FORCE.has(c) && ti != null && ti >= t0) { taken[c] = Object.assign({}, t, { term, movedFrom: t.term, forced: true }); movedEnrolled.add(c); }
+      else if (ti == null || ti < t0 || !qOk(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
       else if (!offeredAt(c, off, ti)) warnings.push(`Ignored your move of ${c} to ${term}: it is not offered then.`);
       else { taken[c] = Object.assign({}, t, { term, movedFrom: t.term }); movedEnrolled.add(c); }
     }
@@ -375,11 +379,12 @@
       const at = new Map(), plan = [], have = new Set(have0.filter(c => !nowIp.has(c)));
       let left = order, sl = slots.slice(), t = t0 - 1, quarters = 0;
       while ((left.length || sl.length) && quarters < 16) {
-        if (!usable(++t)) continue;
+        const forcedHere = [...pins].some(([c, u]) => u === t + 1 && FORCE.has(c));
+        if (!usable(++t) && !forcedHere) continue;
         if (t > t0) { quarters++; nowIp.forEach(c => have.add(c)); }
-        const seats = t === t0 ? 0 : per - ahead.filter(a => a[1] === t).length;
+        const seats = t === t0 || !usable(t) ? 0 : per - ahead.filter(a => a[1] === t).length;
         for (const [c, at] of ahead) if (at < t) have.add(c);
-        const ok = n => offeredAt(n.code, n.offered, t) && !(ban.get(n.code) || NONE).has(t) && n.prereqs.every(grp => grp.some(x => have.has(x)));
+        const ok = n => FORCE.has(n.code) && pins.get(n.code) === t || offeredAt(n.code, n.offered, t) && !(ban.get(n.code) || NONE).has(t) && n.prereqs.every(grp => grp.some(x => have.has(x)));
         const picks = left.concat(sl).filter(n => pins.get(n.code) === t && ok(n)), free = n => !picks.includes(n) && !(pins.get(n.code) > t);
         for (const n of left) {
           if (picks.length >= seats) break;
@@ -413,6 +418,7 @@
       const ti = DARS.termIndex(term), n = nodes.get(c);
       if (movedEnrolled.has(c) || taken[c] && st(taken[c]) === 'ip') continue; // handled above
       if (!todoSet.has(c)) warnings.push(`Ignored your move of ${c}: it is not in the plan.`);
+      else if (FORCE.has(c) && ti != null && ti >= t0) { PINS.set(c, ti); notBefore.delete(c); }
       else if (ti == null || ti < t0 || !usable(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
       else if (!offeredAt(n.code, n.offered, ti)) warnings.push(`Ignored your move of ${c} to ${term}: it is not offered in ${{ F: 'Fall', W: 'Winter', S: 'Spring', U: 'Summer' }[qOf(ti)]}${n.offered.includes(qOf(ti)) ? ` ${term.slice(2)} (not in the Schedule of Classes for that term)` : ''}.`);
       else { PINS.set(c, ti); notBefore.delete(c); }
@@ -523,9 +529,10 @@
     if (change.type === 'defer' && n && n.planned) deferPast(n, n.planned);
     else if (change.type === 'move' || change.type === 'swapIn') {
       o.pins[change.code] = change.term; delete o.defers[change.code];
+      o.force = Object.assign({}, opts.force); if (change.force) o.force[change.code] = true; else delete o.force[change.code];
       const out = change.type === 'swapIn' && node(change.out); // a GE:/CHOOSE: slot makes room by itself
       if (out && !/^(GE|CHOOSE): /.test(out.code)) deferPast(out, change.term);
-    } else if (change.type === 'unmove') delete o.pins[change.code];
+    } else if (change.type === 'unmove') { delete o.pins[change.code]; o.force = Object.assign({}, opts.force); delete o.force[change.code]; }
     else if (change.type === 'undefer') delete o.defers[change.code];
     else if (change.type === 'conflict' && !o.conflicts.some(x => same(x, change))) o.conflicts.push({ a: change.a, b: change.b, term: change.term });
     else if (change.type === 'unconflict') o.conflicts = o.conflicts.filter(x => !same(x, change));
