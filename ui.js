@@ -61,7 +61,7 @@
   const saved = store.get('dars.opts') || {};
   const S = {
     parsed: null, model: null, tab: 'tree', zoom: 1, detail: null,
-    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer },
+    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer, expected: saved.expected || '' },
     altOpen: {}, filters: {}, conflictFrom: null /* { code, term } while the user selects the other class */, modal: null,
   };
 
@@ -92,12 +92,26 @@
 
   function rebuild() {
     if (!window.MODEL) return showError('The planner (model.js) failed to load.');
-    try { S.model = MODEL.build(S.parsed, buildOpts()); }
+    try { S.model = settle(MODEL.build(S.parsed, buildOpts())); }
     catch (e) { console.error(e); return showError('Could not build a plan from this audit: ' + e.message); }
     render();
   }
 
-  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer });
+  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer, expected: S.opts.expected });
+  // Drop constraints the model could not honor (a move it couldn't make, an ignored defer or conflict), so "Your scheduling
+  // constraints" only lists ones in force. Returns the model rebuilt without them.
+  function settle(m) {
+    for (let i = 0; i < 3; i++) {
+      const w = m.warnings || [], has = p => w.some(x => x.startsWith(p)), o = S.opts;
+      const pins = Object.keys(o.pins).filter(c => has(`Couldn't move ${c} to `) || has(`Ignored your move of ${c} `));
+      const defs = Object.keys(o.defers).filter(c => has(`Ignored your deferral of ${c}:`));
+      const cfs = o.conflicts.filter(c => !(m.conflictResolutions || []).some(r => r.term === c.term && r.a === c.a && r.b === c.b));
+      if (!pins.length && !defs.length && !cfs.length) return m;
+      pins.forEach(c => delete o.pins[c]); defs.forEach(c => delete o.defers[c]); o.conflicts = o.conflicts.filter(c => !cfs.includes(c));
+      saveOpts(); m = MODEL.build(S.parsed, buildOpts());
+    }
+    return m;
+  }
   function saveOpts() { store.set('dars.opts', S.opts); }
   function commit() { saveOpts(); rebuild(); }
 
@@ -172,6 +186,12 @@
     $('#empty').hidden = !!m; $('#app').hidden = !m;
     $('#pq').value = S.opts.perQuarter; $('#summer').checked = S.opts.useSummer;
     if (!m) return;
+    // graduate-by: the audit's expected term (default) or any quarter from the next one through 6 years out
+    const t0 = DARS.termIndex(m.currentTerm), terms = [];
+    if (t0 != null) for (let u = t0 + 1; u <= t0 + 24; u++) if (S.opts.useSummer || u % 4 !== 3) terms.push(DARS.termName(u));
+    if (S.opts.expected && !terms.includes(S.opts.expected)) terms.unshift(S.opts.expected);
+    $('#grad').innerHTML = `<option value="">${esc(m.auditExpected ? 'audit (' + m.auditExpected + ')' : 'audit')}</option>` +
+      terms.map(t => `<option value="${esc(t)}"${t === S.opts.expected ? ' selected' : ''}>${esc(t)}</option>`).join('');
     renderStats(); renderReqs(); renderTabs(); renderDetail();
   }
 
@@ -483,11 +503,15 @@
     };
     renderCfStatus();
     renderConstraints();
-    $('#plan').innerHTML = (S.model.plan || []).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
+    const cur = S.model.current || [], now = !cur.length ? '' : `<div class="term now" data-term="${esc(S.model.currentTerm)}">
+      <div class="term-h"><b>${esc(S.model.currentTerm)} · now</b><span>${esc(cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
+      ${cur.map(c => `<button class="pchip s-ip" data-node="${esc(c)}" title="In progress this quarter"><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc((nm[c] || {}).units ?? '')} u · in progress</small></button>`).join('')}
+    </div>`;
+    $('#plan').innerHTML = now + (S.model.plan || []).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
       <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units + (t.enrolled || []).reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
       ${t.beyondExpected ? '<span class="tag-late">past expected graduation</span>' : ''}
       ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
-    </div>`).join('') || '<p class="muted pad">Nothing left to plan.</p>';
+    </div>`).join('') + ((S.model.plan || []).length ? '' : '<p class="muted pad">Nothing left to plan.</p>');
   }
 
   // a planned class (or GE slot) chip with » defer and ≠ conflict; while picking a conflict, the other classes that term are targets
@@ -533,8 +557,7 @@
     box.hidden = !d.length && !p.length && !cs.length;
     const x = (attrs, label) => `<button type="button" class="cx" ${attrs} aria-label="${esc(label)}" title="${esc(label)}">×</button>`;
     box.innerHTML = box.hidden ? '' : '<h3>Your scheduling constraints</h3><ul>' +
-      p.map(([c, t]) => { const w = (S.model.warnings || []).find(w => w.includes(` ${c} to ${t}:`));
-        return `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}${w ? `<br><small class="muted">${esc(w)}</small>` : ''}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`; }).join('') +
+      p.map(([c, t]) => `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`).join('') +
       d.map(([c, t]) => `<li><span>Defer <b>${esc(c)}</b> to ${esc(t)} or later</span>${x(`data-undefer="${esc(c)}"`, 'Remove deferral of ' + c)}</li>`).join('') +
       cs.map((c, i) => { const r = res.find(r => r.term === c.term && r.a === c.a && r.b === c.b);
         return `<li><span>Conflict in ${esc(c.term)}: <b>${esc(c.a)}</b> and <b>${esc(c.b)}</b><br><small class="muted">${esc(r ? r.why : 'Ignored: one of these is no longer in the plan.')}</small></span>${x(`data-unconflict="${i}"`, `Remove conflict between ${c.a} and ${c.b}`)}</li>`; }).join('') + '</ul>';
@@ -545,10 +568,21 @@
   function tryChange(change, prev = { opts: JSON.parse(JSON.stringify(S.opts)), model: S.model }) {
     let r;
     try { r = MODEL.previewChange(S.parsed, buildOpts(), change); } catch (e) { console.error(e); return showError('Could not apply that change: ' + e.message); }
-    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts; S.conflictFrom = null;
-    saveOpts(); S.model = r.after; render();
+    S.conflictFrom = null;
+    const fail = failText(change, r);
+    if (fail) { render(); return showToast(fail, null); }
+    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts;
+    saveOpts(); S.model = settle(r.after); render();
     if (r.diff.severity === 'major') return showModal(r.diff, prev);
     if (!/^un/.test(change.type)) showToast(changeText(change, r), prev);
+  }
+  // why a defer / move / conflict could not be made at all (null when it was)
+  function failText(ch, r) {
+    const w = r.after.warnings || [];
+    if (ch.type === 'move' || ch.type === 'swapIn') return w.find(x => x.startsWith(`Couldn't move ${ch.code} `) || x.startsWith(`Ignored your move of ${ch.code} `)) || null;
+    if (ch.type === 'defer') return r.diff.moved.some(x => x.code === ch.code) ? null : `${ch.code} could not be deferred.`;
+    if (ch.type === 'conflict') return (r.after.conflictResolutions || []).some(x => x.term === ch.term && x.a === ch.a && x.b === ch.b) ? null : w.find(x => x.startsWith('Ignored your conflict between ' + ch.a)) || 'That conflict could not be saved.';
+    return null;
   }
   function changeText(ch, r) {
     const mv = r.diff.moved, own = mv.find(x => x.code === ch.code);
@@ -570,7 +604,7 @@
   function showToast(text, prev) {
     const t = $('#toast');
     clearTimeout(toastTimer);
-    t.innerHTML = `<span>${esc(text)}</span><button type="button" class="btn sm" data-toastundo>Undo</button>`;
+    t.innerHTML = `<span>${esc(text)}</span>` + (prev ? '<button type="button" class="btn sm" data-toastundo>Undo</button>' : '');
     t.hidden = false; S.toastPrev = prev;
     toastTimer = setTimeout(() => { t.hidden = true; S.toastPrev = null; }, 8000);
   }
@@ -831,6 +865,7 @@
     const t = e.target;
     if (t.id === 'pq') { S.opts.perQuarter = Math.min(6, Math.max(3, parseInt(t.value, 10) || 4)); t.value = S.opts.perQuarter; if (S.parsed) commit(); else saveOpts(); return; }
     if (t.id === 'nextterm') { S.nextTerm = t.value; return renderNext(); }
+    if (t.id === 'grad') { S.opts.expected = t.value; if (S.parsed) commit(); else saveOpts(); return; }
     if (t.id === 'summer') { S.opts.useSummer = t.checked; if (S.parsed) commit(); else saveOpts(); return; }
     if (t.matches('input[type=file]') && t.files[0]) {
       const f = t.files[0]; t.value = '';

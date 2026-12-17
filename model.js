@@ -339,7 +339,9 @@
     for (const n of real) for (const grp of n.prereqs) for (const x of new Set(grp)) if (kids.has(x) && x !== n.code) kids.get(x).push(n.code);
     const hMemo = new Map(), height = c => hMemo.get(c) ?? (hMemo.set(c, 1), hMemo.set(c, 1 + Math.max(0, ...kids.get(c).map(height))), hMemo.get(c));
     const order = real.slice().sort((a, b) => height(b.code) - height(a.code) || kids.get(b.code).length - kids.get(a.code).length || b.units - a.units);
-    const exp = DARS.termIndex(parsed.student.expected), t0 = DARS.termIndex(parsed.currentTerm), NONE = new Set();
+    // expected graduation: the user's own term (opts.expected) when it is a real term, else the audit's
+    const expTerm = opts.expected && DARS.termIndex(opts.expected) != null ? opts.expected : parsed.student.expected;
+    const exp = DARS.termIndex(expTerm), t0 = DARS.termIndex(parsed.currentTerm), NONE = new Set();
     // classes already enrolled for a later quarter (WI27 on a FA26 audit) take seats there and only count as prereqs after it
     const ahead = Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && DARS.termIndex(x.term) > t0).map(([c, x]) => [c, DARS.termIndex(x.term)]);
     const have0 = Object.keys(taken).filter(c => !ahead.some(a => a[0] === c));
@@ -469,7 +471,9 @@
     for (const gr of groups) for (const k of Object.keys(gr)) if (k[0] === '_') delete gr[k];
     const plannedUnits = plan.reduce((u, p) => u + p.units, 0);
     return {
-      currentTerm: parsed.currentTerm, expectedTerm: parsed.student.expected, warnings, groups, pathChoices, conflictResolutions,
+      currentTerm: parsed.currentTerm, expectedTerm: expTerm, auditExpected: parsed.student.expected,
+      // classes in progress this quarter (the audit's current term): shown as the plan's first column, not part of `plan`
+      current: Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && x.term === parsed.currentTerm).map(([c]) => c), warnings, groups, pathChoices, conflictResolutions,
       nodes: [...nodes.values()], edges, plan,
       stats: { unitsEarned: Object.values(parsed.taken).filter(x => st(x) === 'done' && !x.via && !x.subst).reduce((u, x) => u + x.units, 0),
         unitsNeeded: parsed.unitsNeeded, plannedUnits, coursesRemaining: plan.reduce((n, p) => n + p.courses.length, 0) },

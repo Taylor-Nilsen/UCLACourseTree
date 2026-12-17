@@ -545,4 +545,14 @@ t('offered: a published term goes by its listing, other terms and unposted subje
   assert.match(MODEL.build(p, { pins: { 'ZZ 11': 'WI27' } }).warnings.join(), /move of ZZ 11 to WI27: it is not offered in Winter 27 \(not in the Schedule of Classes/);
   delete G.listed;
 });
+t('expected graduation can be overridden; classes in progress this quarter are listed as current', () => {
+  const p = synth([['R', 3, [zz('ZZ 10'), zz('ZZ 11'), zz('ZZ 12')]]]);
+  p.taken = { 'ZZ 21': { term: 'FA26', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 21' }, 'ZZ 22': { term: 'WI27', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 22' } };
+  const a = MODEL.build(p, { perQuarter: 1 });
+  assert.equal(a.expectedTerm, 'SP29'); assert.deepEqual(a.current, ['ZZ 21']); assert.ok(a.plan.every(x => !x.beyondExpected));
+  const b = MODEL.build(p, { perQuarter: 1, expected: 'SP27' }); // WI27's one seat is the enrolled ZZ 22: SP27, FA27, WI28
+  assert.equal(b.expectedTerm, 'SP27'); assert.equal(b.auditExpected, 'SP29');
+  assert.deepEqual(b.plan.map(x => x.beyondExpected), [false, true, true]);
+  assert.equal(MODEL.build(p, { expected: 'junk' }).expectedTerm, 'SP29');
+});
 console.log(n + ' passed');
