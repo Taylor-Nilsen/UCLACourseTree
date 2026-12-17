@@ -61,7 +61,7 @@
   const saved = store.get('dars.opts') || {};
   const S = {
     parsed: null, model: null, tab: 'tree', zoom: 1, detail: null,
-    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer, expected: saved.expected || '' },
+    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer, expected: saved.expected || '', force: saved.force || {} },
     altOpen: {}, filters: {}, conflictFrom: null /* { code, term } while the user selects the other class */, modal: null,
   };
 
@@ -84,7 +84,7 @@
     const parsed = DARS.parse(lines); // never throws; ok:false carries a reason
     S.diag = { parsed, lines };
     if (!parsed.ok) { showError(parsed.reason); $('#error').insertAdjacentHTML('beforeend', ' ' + DIAG); return; }
-    if (fresh) { S.opts.choices = {}; S.opts.defers = {}; S.opts.pins = {}; S.opts.conflicts = []; S.detail = null; S.conflictFrom = null; S.nextTerm = null; }
+    if (fresh) { S.opts.choices = {}; S.opts.defers = {}; S.opts.pins = {}; S.opts.force = {}; S.opts.conflicts = []; S.detail = null; S.conflictFrom = null; S.nextTerm = null; }
     S.parsed = parsed;
     store.set('dars.lines', lines); saveOpts();
     rebuild();
@@ -97,7 +97,7 @@
     render();
   }
 
-  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer, expected: S.opts.expected });
+  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer, expected: S.opts.expected, force: S.opts.force });
   // Drop constraints the model could not honor (a move it couldn't make, an ignored defer or conflict), so "Your scheduling
   // constraints" only lists ones in force. Returns the model rebuilt without them.
   function settle(m) {
@@ -107,7 +107,7 @@
       const defs = Object.keys(o.defers).filter(c => has(`Ignored your deferral of ${c}:`));
       const cfs = o.conflicts.filter(c => !(m.conflictResolutions || []).some(r => r.term === c.term && r.a === c.a && r.b === c.b));
       if (!pins.length && !defs.length && !cfs.length) return m;
-      pins.forEach(c => delete o.pins[c]); defs.forEach(c => delete o.defers[c]); o.conflicts = o.conflicts.filter(c => !cfs.includes(c));
+      pins.forEach(c => { delete o.pins[c]; delete o.force[c]; }); defs.forEach(c => delete o.defers[c]); o.conflicts = o.conflicts.filter(c => !cfs.includes(c));
       saveOpts(); m = MODEL.build(S.parsed, buildOpts());
     }
     return m;
@@ -566,7 +566,7 @@
     box.hidden = !d.length && !p.length && !cs.length;
     const x = (attrs, label) => `<button type="button" class="cx" ${attrs} aria-label="${esc(label)}" title="${esc(label)}">×</button>`;
     box.innerHTML = box.hidden ? '' : '<h3>Your scheduling constraints</h3><ul>' +
-      p.map(([c, t]) => `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`).join('') +
+      p.map(([c, t]) => `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}${(S.opts.force || {})[c] ? ' <small class="muted">(checks bypassed)</small>' : ''}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`).join('') +
       d.map(([c, t]) => `<li><span>Defer <b>${esc(c)}</b> to ${esc(t)} or later</span>${x(`data-undefer="${esc(c)}"`, 'Remove deferral of ' + c)}</li>`).join('') +
       cs.map((c, i) => { const r = res.find(r => r.term === c.term && r.a === c.a && r.b === c.b);
         return `<li><span>Conflict in ${esc(c.term)}: <b>${esc(c.a)}</b> and <b>${esc(c.b)}</b><br><small class="muted">${esc(r ? r.why : 'Ignored: one of these is no longer in the plan.')}</small></span>${x(`data-unconflict="${i}"`, `Remove conflict between ${c.a} and ${c.b}`)}</li>`; }).join('') + '</ul>';
@@ -579,8 +579,9 @@
     try { r = MODEL.previewChange(S.parsed, buildOpts(), change); } catch (e) { console.error(e); return showError('Could not apply that change: ' + e.message); }
     S.conflictFrom = null;
     const fail = failText(change, r);
-    if (fail) { render(); return showToast(fail, null); }
-    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts;
+    // a move the planner refuses can still be forced: Bypass (bottom left) redoes it with the checks off
+    if (fail) { render(); return showToast(fail, null, /move|swapIn/.test(change.type) ? change : null); }
+    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts; S.opts.force = r.opts.force || S.opts.force;
     saveOpts(); S.model = settle(r.after); render();
     const t = change.type === 'move' && S.parsed.taken[change.code], enr = t && (t.status || (t.grade === 'IP' ? 'ip' : 'done')) === 'ip';
     if (enr) return showModal(r.diff, prev, `You are currently enrolled in <b>${esc(change.code)}</b> for ${esc(t.term)}. Moving it to ${esc(change.term)} means dropping it in ${esc(t.term)} and taking it in ${esc(change.term)}.`);
@@ -612,12 +613,13 @@
   }
   function undo(prev) { S.opts = prev.opts; saveOpts(); S.model = prev.model; render(); }
   let toastTimer = null;
-  function showToast(text, prev) {
+  const BYPASS = '<button type="button" class="bypass" data-bypass title="Do it anyway: ignore offerings, prerequisites, conflicts and the summer setting for this class">Bypass</button>';
+  function showToast(text, prev, bypass) {
     const t = $('#toast');
     clearTimeout(toastTimer);
-    t.innerHTML = `<span>${esc(text)}</span>` + (prev ? '<button type="button" class="btn sm" data-toastundo>Undo</button>' : '');
-    t.hidden = false; S.toastPrev = prev;
-    toastTimer = setTimeout(() => { t.hidden = true; S.toastPrev = null; }, 8000);
+    t.innerHTML = `<span>${esc(text)}${bypass ? '<br>' + BYPASS : ''}</span>` + (prev ? '<button type="button" class="btn sm" data-toastundo>Undo</button>' : '');
+    t.hidden = false; S.toastPrev = prev; S.bypass = bypass || null;
+    toastTimer = setTimeout(() => { t.hidden = true; S.toastPrev = null; }, bypass ? 15000 : 8000);
   }
   function showModal(diff, prev, note) {
     const li = xs => '<ul>' + xs.map(x => `<li>${x}</li>`).join('') + '</ul>';
@@ -646,7 +648,8 @@
     $('#toast').hidden = true;
     $('#modal-b').innerHTML = `<p>${esc(code)} is offered ${esc(offeredText(code))}, so it can't go in ${esc(term)}.</p>` +
       (before == null && after == null ? '<p>No nearby quarter offers it.</p>' : '<p>Move it to the nearest quarter it is offered instead?</p>');
-    openModal(`${code} isn't offered in ${QN['FWSU'[ti % 4]]}`, b(before, 'before') + b(after, 'after') + '<button type="button" class="btn" data-modal="cancel">Cancel</button>', null);
+    S.bypass = { type: 'move', code, term };
+    openModal(`${code} isn't offered in ${QN['FWSU'[ti % 4]]}`, BYPASS + b(before, 'before') + b(after, 'after') + '<button type="button" class="btn" data-modal="cancel">Cancel</button>', null);
   }
   function closeModal(doUndo) {
     const m = S.modal; if (!m) return;
@@ -783,11 +786,12 @@
 
   // ---------- events ----------
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-act],[data-node],[data-group],[data-path],[data-take],[data-change],[data-tab],[data-zoom],[data-sample],[data-close],[data-diag],[data-defer],[data-conflict],[data-cfcancel],[data-undefer],[data-unconflict],[data-toastundo],[data-modal],[data-moveto],[data-unmove]');
+    const t = e.target.closest('[data-act],[data-node],[data-group],[data-path],[data-take],[data-change],[data-tab],[data-zoom],[data-sample],[data-close],[data-diag],[data-defer],[data-conflict],[data-cfcancel],[data-undefer],[data-unconflict],[data-toastundo],[data-bypass],[data-modal],[data-moveto],[data-unmove]');
     if (!t) return;
     if (t.dataset.modal) return closeModal(t.dataset.modal === 'undo');
     if (t.dataset.moveto) { closeModal(false); return tryChange({ type: 'move', code: t.dataset.code, term: t.dataset.moveto }); }
     if (t.dataset.unmove) return tryChange({ type: 'unmove', code: t.dataset.unmove });
+    if (t.dataset.bypass !== undefined) { const c = S.bypass; S.bypass = null; $('#toast').hidden = true; closeModal(false); return c && tryChange(Object.assign({}, c, { force: true })); }
     if (t.dataset.toastundo !== undefined) { const p = S.toastPrev; $('#toast').hidden = true; S.toastPrev = null; return p && undo(p); }
     if (t.dataset.cfcancel !== undefined) { S.conflictFrom = null; return renderTabs(); }
     if (t.dataset.cpick && S.conflictFrom) { const { code, term } = S.conflictFrom; return tryChange({ type: 'conflict', a: code, b: t.dataset.cpick, term }); }

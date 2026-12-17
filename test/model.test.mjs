@@ -577,4 +577,14 @@ t('current term: a quarter with a posted grade or past its finals is over; an en
   assert.deepEqual(into.plan[0], { term: 'WI27', courses: ['ZZ 11'], units: 4, beyondExpected: false, enrolled: [] }); assert.equal(into.plan[1].term, 'SP27');
   assert.ok(!into.warnings.some(w => /ZZ 11/.test(w)));
 });
+t('a bypassed move lands where it was put: not offered, prereqs missing or a summer without "use summer"', () => {
+  const p = synth([['A', 2, [zz('ZZ 32'), zz('ZZ 22')]], ['B', 1, [zz('ZZ 10')]]]); // ZZ 32: Spring only; ZZ 22: Winter only, needs ZZ 21
+  const at = (m, c) => (m.plan.find(x => x.courses.includes(c)) || {}).term;
+  assert.match(MODEL.build(p, { pins: { 'ZZ 32': 'WI27' } }).warnings.join(), /Ignored your move of ZZ 32 to WI27/);
+  const m = MODEL.build(p, { pins: { 'ZZ 32': 'WI27', 'ZZ 22': 'SP27', 'ZZ 10': 'SU27' }, force: { 'ZZ 32': true, 'ZZ 22': true, 'ZZ 10': true } });
+  assert.deepEqual(['ZZ 32', 'ZZ 22', 'ZZ 10'].map(c => at(m, c)), ['WI27', 'SP27', 'SU27']); assert.ok(!m.warnings.some(w => /move/.test(w)), m.warnings.join());
+  assert.deepEqual(m.plan.find(x => x.term === 'SU27').courses, ['ZZ 10']); // the summer takes only the bypassed class
+  const pv = MODEL.previewChange(p, {}, { type: 'move', code: 'ZZ 32', term: 'WI27', force: true });
+  assert.deepEqual(pv.opts.force, { 'ZZ 32': true }); assert.deepEqual(MODEL.previewChange(p, pv.opts, { type: 'unmove', code: 'ZZ 32' }).opts.force, {});
+});
 console.log(n + ' passed');
