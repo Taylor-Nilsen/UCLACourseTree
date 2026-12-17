@@ -567,6 +567,10 @@ t('current term: a quarter with a posted grade or past its finals is over; an en
   const mv = MODEL.previewChange(p, { perQuarter: 2 }, { type: 'move', code: 'ZZ 12', term: 'SP27' });
   assert.deepEqual(mv.after.current, []); assert.deepEqual(mv.after.plan.find(x => x.term === 'SP27').enrolled, ['ZZ 12']);
   assert.equal(mv.after.nodes.find(x => x.code === 'ZZ 12').movedFrom, 'WI27');
+  // status stays what the audit says: in progress stays in progress when moved later, enrolled stays enrolled when moved into now
+  p.currentTerm = 'WI27'; const sv = MODEL.build(p, { pins: { 'ZZ 12': 'SP27' } }).nodes.find(x => x.code === 'ZZ 12');
+  assert.equal(sv.status, 'ip'); assert.equal(sv.enrolled, undefined); p.currentTerm = 'FA26';
+  assert.equal(mv.after.nodes.find(x => x.code === 'ZZ 12').enrolled, true);
   assert.match(MODEL.build(p, { pins: { 'ZZ 12': 'FA26' } }).warnings.join(), /Ignored your move of ZZ 12 to FA26/);
   // a planned class moved into the current quarter goes there, beside the enrolled ones; nothing else is added to it
   const into = MODEL.build(p, { perQuarter: 2, pins: { 'ZZ 11': 'WI27' } });

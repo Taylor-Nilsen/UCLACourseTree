@@ -105,7 +105,7 @@
     }
     // enrolled ahead: registered for a quarter after the audit's current one (WI27 on a FA26 audit). Not in progress yet, and not a
     // finished prerequisite for anything until that quarter is over.
-    const later = c => taken[c] && st(taken[c]) === 'ip' && DARS.termIndex(taken[c].term) > DARS.termIndex(parsed.currentTerm);
+    const later = c => taken[c] && st(taken[c]) === 'ip' && DARS.termIndex(taken[c].movedFrom || taken[c].term) > DARS.termIndex(parsed.currentTerm); // the audit's own term: a move never changes it
     const chosenBy = new Map(); // code -> groupKey that plans it
 
     // count checks: compare against the itemized groups of the section right before
