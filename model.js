@@ -62,6 +62,7 @@
   }
 
   function build(parsed, opts = {}) {
+    parsed = unenroll(parsed, opts.drops);
     const per = opts.perQuarter || 4, choices = opts.choices || {}, warnings = [];
     // done/ip only (failed, withdrawn, incomplete attempts do not count); AP/transfer credit arrives already mapped by the parser (`via`)
     const st = t => t.status || (t.grade === 'IP' ? 'ip' : 'done');
@@ -300,7 +301,8 @@
       nodes.set(code, Object.assign({ code, title: c ? c.t : t ? t.title : code, units: c ? c.u : t ? t.units : 4, offered: c ? c.off : '?', prereqs: c ? c.pre : [] }, c && c.req && !c.pre.length ? { req: c.req } : {}, extra));
     };
     const viaSrc = new Set(Object.entries(taken).filter(([c, t]) => t.via && COURSES[c]).map(([, t]) => t.via)); // a source stays a node unless a real course stands in for it
-    for (const [code, t] of Object.entries(taken)) if (!t.subst && !viaSrc.has(code) && !(t.via && !COURSES[code])) add(code, { status: st(t), term: t.term, ...(later(code) && { enrolled: true }), ...(t.movedFrom && { movedFrom: t.movedFrom }) });
+    const countsFor = c => bySection.flatMap(({ s, sec }) => sec.filter(g => (g.taken || []).includes(c) && !/^COURSE COUNT CHECK/.test(s.title) && (g._slots || []).length > (g.need || 0)).map(g => ({ key: g.key, name: g.name })));
+    for (const [code, t] of Object.entries(taken)) if (!t.subst && !viaSrc.has(code) && !(t.via && !COURSES[code])) add(code, { status: st(t), term: t.term, ...(st(t) === 'ip' && { countsFor: countsFor(code) }), ...(later(code) && { enrolled: true }), ...(t.movedFrom && { movedFrom: t.movedFrom }) });
     for (const gr of groups) if (gr.selected) for (const c of gr.chosen) {
       if (c.code.startsWith('GE: ')) add(c.code, { title: gr.name, units: gr._slotUnits, offered: 'FWS', status: 'placeholder', groupKey: gr.key });
       else add(c.code, { groupKey: pickedBy.get(c.code) || chosenBy.get(c.code) || gr.key });
@@ -508,6 +510,25 @@
         unitsNeeded: parsed.unitsNeeded, plannedUnits, coursesRemaining: plan.reduce((n, p) => n + p.courses.length, 0) },
     };
   }
+  // opts.drops[code]: a class the audit lists as in progress that you unselected (you mean to drop it and take something else).
+  // It stops counting: each requirement it was counted for needs one more course (and its units), with the class back
+  // among its options. A requirement the audit already counts as complete prints no option list, so there it is the only option.
+  function unenroll(parsed, drops) {
+    const ds = Object.keys(drops || {}).filter(c => parsed.taken[c] && (parsed.taken[c].status || (parsed.taken[c].grade === 'IP' ? 'ip' : 'done')) === 'ip');
+    if (!ds.length) return parsed;
+    const taken = Object.assign({}, parsed.taken), units = c => taken[c].units || 4;
+    const sections = parsed.sections.map(sec => Object.assign({}, sec, { groups: sec.groups.map(gr => {
+      const hit = ds.filter(c => (gr.taken || []).includes(c));
+      if (!hit.length) return gr;
+      const sp = c => { const k = DARS.splitCode(c) || { dept: c.slice(0, c.lastIndexOf(' ')), num: c.slice(c.lastIndexOf(' ') + 1) }; return { dept: k.dept, num: k.num, alts: [c] }; };
+      const has = c => gr.options.some(o => (o.alts || []).includes(c));
+      return Object.assign({}, gr, { taken: gr.taken.filter(c => !hit.includes(c)), needCourses: (gr.needCourses || 0) + hit.length,
+        ...(gr.needUnits != null && { needUnits: gr.needUnits + hit.reduce((u, c) => u + units(c), 0) }),
+        options: gr.options.concat(hit.filter(c => !has(c)).map(sp)) });
+    }) }));
+    ds.forEach(c => delete taken[c]);
+    return Object.assign({}, parsed, { taken, sections });
+  }
   // What-if for the UI: { before, after, diff, opts } where opts is `opts` with the change applied (hand it to build to keep it).
   // change: { type: 'defer', code } (to the next quarter it is offered after its planned one) | { type: 'conflict', a, b, term }
   //       | { type: 'undefer', code } | { type: 'unconflict', a, b, term } | { type: 'move', code, term } (pin it there)
@@ -532,7 +553,9 @@
       o.force = Object.assign({}, opts.force); if (change.force) o.force[change.code] = true; else delete o.force[change.code];
       const out = change.type === 'swapIn' && node(change.out); // a GE:/CHOOSE: slot makes room by itself
       if (out && !/^(GE|CHOOSE): /.test(out.code)) deferPast(out, change.term);
-    } else if (change.type === 'unmove') { delete o.pins[change.code]; o.force = Object.assign({}, opts.force); delete o.force[change.code]; }
+    } else if (change.type === 'drop') { o.drops = Object.assign({}, opts.drops, { [change.code]: true }); delete o.pins[change.code]; }
+    else if (change.type === 'undrop') { o.drops = Object.assign({}, opts.drops); delete o.drops[change.code]; }
+    else if (change.type === 'unmove') { delete o.pins[change.code]; o.force = Object.assign({}, opts.force); delete o.force[change.code]; }
     else if (change.type === 'undefer') delete o.defers[change.code];
     else if (change.type === 'conflict' && !o.conflicts.some(x => same(x, change))) o.conflicts.push({ a: change.a, b: change.b, term: change.term });
     else if (change.type === 'unconflict') o.conflicts = o.conflicts.filter(x => !same(x, change));
@@ -542,7 +565,8 @@
     const last = m => m.plan.length ? m.plan[m.plan.length - 1].term : null;
     const A = at(before), B = at(after), lb = late(before);
     const moved = [...A].filter(([c, t]) => B.has(c) && B.get(c) !== t).map(([code, from]) => ({ code, from, to: B.get(code) }));
-    const unschedulable = [...A.keys()].filter(c => !B.has(c)), pastExpected = [...late(after)].filter(c => !lb.has(c));
+    const base = c => c.replace(/ #\d+$/, ''), bBase = new Set([...B.keys()].map(base)); // "CHOOSE: X" becoming "CHOOSE: X #1" + "#2" is no loss
+    const unschedulable = [...A.keys()].filter(c => !B.has(c) && !(/^(GE|CHOOSE): /.test(c) && bBase.has(base(c)))), pastExpected = [...late(after)].filter(c => !lb.has(c));
     const finalTermBefore = last(before), finalTermAfter = last(after), others = moved.filter(x => !subject.includes(x.code) && !/^(GE|CHOOSE): /.test(x.code)).length; // slots are not courses
     const later = finalTermBefore && finalTermAfter && DARS.termIndex(finalTermAfter) > DARS.termIndex(finalTermBefore);
     const severity = later || pastExpected.length || unschedulable.length || others >= 3 ? 'major' : others ? 'minor' : 'none';
