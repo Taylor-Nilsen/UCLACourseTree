@@ -505,11 +505,13 @@
     };
     renderCfStatus();
     renderConstraints();
-    const cur = S.model.current || [], now = !cur.length ? '' : `<div class="term now" data-drop="plan" data-term="${esc(S.model.currentTerm)}">
-      <div class="term-h"><b>${esc(S.model.currentTerm)} · now</b><span>${esc(cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
-      ${cur.map(c => enrolledChip(c, S.model.currentTerm, nm)).join('')}
+    // the current quarter: classes you are enrolled in, then classes you moved into it (not enrolled yet); always a drop target
+    const ct = S.model.currentTerm, cur = S.model.current || [], cp = (S.model.plan || []).find(t => t.term === ct) || { courses: [], units: 0 };
+    const now = !ct ? '' : `<div class="term now" data-drop="plan" data-term="${esc(ct)}">
+      <div class="term-h"><b>${esc(ct)} · now</b><span>${esc(cp.units + cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
+      ${cur.map(c => enrolledChip(c, ct, nm)).join('')}${cp.courses.map(c => chipFor(c, ct)).join('') || (cur.length ? '' : '<p class="muted small">No classes yet. Drag one here to take it this quarter.</p>')}
     </div>`;
-    $('#plan').innerHTML = now + (S.model.plan || []).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
+    $('#plan').innerHTML = now + (S.model.plan || []).filter(t => t.term !== ct).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
       <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units + (t.enrolled || []).reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
       ${t.beyondExpected ? '<span class="tag-late">past expected graduation</span>' : ''}
       ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
@@ -536,7 +538,7 @@
   function renderNext() {
     const r = wantPicks(MODEL.nextQuarter(S.model, S.nextTerm, { defers: S.opts.defers })), nm = nodeMap();
     renderCfStatus();
-    $('#nextterm').innerHTML = r.terms.map(t => `<option value="${esc(t)}"${t === r.term ? ' selected' : ''}>${esc(t)}${t === r.terms[0] ? ' (next)' : ''}</option>`).join('');
+    $('#nextterm').innerHTML = r.terms.map(t => `<option value="${esc(t)}"${t === r.term ? ' selected' : ''}>${esc(t)}${t === S.model.currentTerm ? ' (now)' : t === r.terms.find(x => x !== S.model.currentTerm) ? ' (next)' : ''}</option>`).join('');
     const alt = a => {
       const open = nm[a.code] ? `data-node="${esc(a.code)}"` : a.groupKey ? `data-group="${esc(a.groupKey)}"` : '';
       return `<a href="#" class="nalt" draggable="true" data-drag="${esc(a.code)}"${a.groupKey && !nm[a.code] ? ` data-gk="${esc(a.groupKey)}"` : ''} ${open}><b>${esc(a.code)}</b><span>${esc(a.title)}</span><small>${esc(a.why)}${a.seats ? ' · ' + esc(a.seats) + ' only' : ''}</small>${a.grade ? `<small>${esc(a.grade.text)}</small>` : ''}</a>`;
@@ -633,7 +635,7 @@
     const n = nodeMap()[code], ti = DARS.termIndex(term), t0 = DARS.termIndex(S.model.currentTerm);
     const okAt = u => (S.opts.useSummer || u % 4 !== 3) && MODEL.offeredAt(n.code, n.offered, u);
     let before = null, after = null;
-    for (let u = ti - 1; u > t0 && before == null; u--) if (okAt(u)) before = u;
+    for (let u = ti - 1; u >= t0 && before == null; u--) if (okAt(u)) before = u;
     for (let u = ti + 1; u <= ti + 8 && after == null; u++) if (okAt(u)) after = u;
     const QN = { F: 'Fall', W: 'Winter', S: 'Spring', U: 'Summer' }, b = (u, w) => u == null ? '' : `<button type="button" class="btn${w === 'after' ? '' : ' primary'}" data-moveto="${esc(DARS.termName(u))}" data-code="${esc(code)}">${esc(DARS.termName(u))} (${w})</button>`;
     $('#toast').hidden = true;
