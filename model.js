@@ -84,6 +84,25 @@
     }
     const taken = {};
     for (const [c, t] of Object.entries(parsed.taken)) if (['done', 'ip'].includes(st(t))) taken[c] = t;
+    // Current term: the earliest quarter you have in-progress classes in that is not over yet, else the audit date's quarter.
+    // A quarter is over once a final grade of it is posted, or the audit is dated after its finals week (FA26 on a 12/16/2026
+    // audit, even with one grade still pending), so winter break already counts as winter.
+    // ponytail: finals end dates are approximate (Dec 14, Mar 22, Jun 14, Sep 15); grades posted are the firmer signal.
+    const END = { FA: [11, 14], WI: [2, 22], SP: [5, 14], SU: [8, 15] }, ad = /^(\d\d?)\/(\d\d?)\/(\d{4})$/.exec(parsed.student.auditDate || '');
+    const over = term => Object.values(parsed.taken).some(x => x.term === term && ['done', 'failed', 'incomplete'].includes(st(x)) && !x.via) ||
+      !!ad && Date.UTC(+ad[3], ad[1] - 1, +ad[2]) > Date.UTC(2000 + +term.slice(2), ...END[term.slice(0, 2)]);
+    const ipTerms = [...new Set(Object.values(taken).filter(x => st(x) === 'ip' && !x.subst && DARS.termIndex(x.term) != null).map(x => x.term))];
+    const nowTerm = ipTerms.sort((a, b) => DARS.termIndex(a) - DARS.termIndex(b)).find(t => !over(t)) || parsed.currentTerm, t0 = DARS.termIndex(nowTerm);
+    const qOk = t => opts.useSummer || 'FWSU'[t % 4] !== 'U';
+    // a class you are enrolled in, dragged to another quarter (opts.pins): taken as if enrolled for that quarter instead
+    const movedEnrolled = new Set();
+    for (const [c, term] of Object.entries(opts.pins || {})) {
+      const t = taken[c]; if (!t || st(t) !== 'ip' || t.subst) continue;
+      const ti = DARS.termIndex(term), off = COURSES[c] ? COURSES[c].off : '?';
+      if (ti == null || ti < t0 || !qOk(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
+      else if (!offeredAt(c, off, ti)) warnings.push(`Ignored your move of ${c} to ${term}: it is not offered then.`);
+      else { taken[c] = Object.assign({}, t, { term, movedFrom: t.term }); movedEnrolled.add(c); }
+    }
     // enrolled ahead: registered for a quarter after the audit's current one (WI27 on a FA26 audit). Not in progress yet, and not a
     // finished prerequisite for anything until that quarter is over.
     const later = c => taken[c] && st(taken[c]) === 'ip' && DARS.termIndex(taken[c].term) > DARS.termIndex(parsed.currentTerm);
@@ -277,7 +296,7 @@
       nodes.set(code, Object.assign({ code, title: c ? c.t : t ? t.title : code, units: c ? c.u : t ? t.units : 4, offered: c ? c.off : '?', prereqs: c ? c.pre : [] }, c && c.req && !c.pre.length ? { req: c.req } : {}, extra));
     };
     const viaSrc = new Set(Object.entries(taken).filter(([c, t]) => t.via && COURSES[c]).map(([, t]) => t.via)); // a source stays a node unless a real course stands in for it
-    for (const [code, t] of Object.entries(taken)) if (!t.subst && !viaSrc.has(code) && !(t.via && !COURSES[code])) add(code, { status: st(t), term: t.term, ...(later(code) && { enrolled: true }) });
+    for (const [code, t] of Object.entries(taken)) if (!t.subst && !viaSrc.has(code) && !(t.via && !COURSES[code])) add(code, { status: st(t), term: t.term, ...(later(code) && { enrolled: true }), ...(t.movedFrom && { movedFrom: t.movedFrom }) });
     for (const gr of groups) if (gr.selected) for (const c of gr.chosen) {
       if (c.code.startsWith('GE: ')) add(c.code, { title: gr.name, units: gr._slotUnits, offered: 'FWS', status: 'placeholder', groupKey: gr.key });
       else add(c.code, { groupKey: pickedBy.get(c.code) || chosenBy.get(c.code) || gr.key });
@@ -341,13 +360,12 @@
     const order = real.slice().sort((a, b) => height(b.code) - height(a.code) || kids.get(b.code).length - kids.get(a.code).length || b.units - a.units);
     // expected graduation: the user's own term (opts.expected) when it is a real term, else the audit's
     const expTerm = opts.expected && DARS.termIndex(opts.expected) != null ? opts.expected : parsed.student.expected;
-    // current term: the latest quarter you have classes enrolled in (WI27 when a FA26 audit lists WI27 registrations), else the audit's.
-    // Planning starts the quarter after it.
-    const nowT = Math.max(DARS.termIndex(parsed.currentTerm) ?? -Infinity, ...Object.values(taken).filter(x => st(x) === 'ip' && !x.subst).map(x => DARS.termIndex(x.term) ?? -Infinity));
-    const nowTerm = Number.isFinite(nowT) ? DARS.termName(nowT) : parsed.currentTerm;
-    const exp = DARS.termIndex(expTerm), t0 = DARS.termIndex(nowTerm), NONE = new Set();
-    const have0 = Object.keys(taken);
-    const usable = t => opts.useSummer || qOf(t) !== 'U';
+    // planning starts the quarter after the current one. Classes enrolled for a later quarter take seats there and only count as
+    // prereqs after it; in-progress classes of a finished quarter (grade pending) count as done.
+    const exp = DARS.termIndex(expTerm), NONE = new Set();
+    const ahead = Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && DARS.termIndex(x.term) > t0).map(([c, x]) => [c, DARS.termIndex(x.term)]);
+    const have0 = Object.keys(taken).filter(c => !ahead.some(a => a[0] === c));
+    const usable = qOk;
     // notBefore: code -> earliest term index (defers, what-if slips); ban: code -> term indexes it may not use (conflicts);
     // pins: code -> term index the user moved it to. A pinned course waits for that term and takes a seat first there (even past
     // perQuarter) when it is offered, not banned and its prereqs are met; otherwise it is scheduled normally after it.
@@ -357,7 +375,8 @@
       while ((left.length || sl.length) && quarters < 16) {
         if (!usable(++t)) continue;
         quarters++;
-        const seats = per;
+        const seats = per - ahead.filter(a => a[1] === t).length;
+        for (const [c, at] of ahead) if (at < t) have.add(c);
         const ok = n => offeredAt(n.code, n.offered, t) && !(ban.get(n.code) || NONE).has(t) && n.prereqs.every(grp => grp.some(x => have.has(x)));
         const picks = left.concat(sl).filter(n => pins.get(n.code) === t && ok(n)), free = n => !picks.includes(n) && !(pins.get(n.code) > t);
         for (const n of left) {
@@ -390,6 +409,7 @@
     const PINS = new Map(), todoSet = new Set(real.concat(slots).map(n => n.code));
     for (const [c, term] of Object.entries(opts.pins || {})) {
       const ti = DARS.termIndex(term), n = nodes.get(c);
+      if (movedEnrolled.has(c) || taken[c] && st(taken[c]) === 'ip') continue; // handled above
       if (!todoSet.has(c)) warnings.push(`Ignored your move of ${c}: it is not in the plan.`);
       else if (ti == null || ti <= t0 || !usable(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
       else if (!offeredAt(n.code, n.offered, ti)) warnings.push(`Ignored your move of ${c} to ${term}: it is not offered in ${{ F: 'Fall', W: 'Winter', S: 'Spring', U: 'Summer' }[qOf(ti)]}${n.offered.includes(qOf(ti)) ? ` ${term.slice(2)} (not in the Schedule of Classes for that term)` : ''}.`);
@@ -459,7 +479,8 @@
     for (const [c, t] of cur.at) nodes.get(c).planned = DARS.termName(t);
     for (const [c, t] of PINS) if (cur.at.get(c) !== t) warnings.push(`Couldn't move ${c} to ${tn(t)}: ${(ban.get(c) || NONE).has(t) ? 'a conflict you marked moves it out' : 'its prerequisites are not done before then'}.`);
     order.forEach((n, i) => { n.priority = i; n.unlocks = unlocks(n.code); });
-    const plan = cur.plan.map(({ t, picks }) => ({ term: DARS.termName(t), courses: picks.map(n => n.code), units: picks.reduce((u, n) => u + n.units, 0), beyondExpected: t > exp }));
+    const plan = cur.plan.map(({ t, picks }) => ({ term: DARS.termName(t), courses: picks.map(n => n.code), units: picks.reduce((u, n) => u + n.units, 0), beyondExpected: t > exp,
+      enrolled: ahead.filter(a => a[1] === t).map(a => a[0]) }));
     // parts of the degree the audit could not list, and unit totals the listed courses do not reach
     warnings.push(...(parsed.notices || []));
     const upper = n => numOf((DARS.splitCode(n.code) || {}).num) >= 100 ||

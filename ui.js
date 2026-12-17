@@ -277,6 +277,9 @@
   };
   const aText = (code, term) => (want(code), (MODEL.gradeFor(code, term) || {}).text || '');
   const seatTag = o => o.seats ? `${o.seats} · ` : '';
+  const enrolledChip = (c, term, nm) => { const n = nm[c] || {};
+    return `<div class="pwrap" draggable="true" data-drag="${esc(c)}" data-from="${esc(term)}"><button class="pchip s-enrolled" data-node="${esc(c)}" title="Enrolled for ${esc(term)}. Drag to move it to another quarter."><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc(n.units ?? '')} u · enrolled${n.movedFrom ? ' · moved from ' + esc(n.movedFrom) : ''}</small></button></div>`; };
+  const enrolledChips = (t, nm) => (t.enrolled || []).map(c => enrolledChip(c, t.term, nm)).join('');
   const termOptions = (x, term) => !x || !x.options.length ? '' : `<details class="alts" open><summary>${x.options.length} course${x.options.length === 1 ? '' : 's'} you could take in ${esc(term)}, most A's first${x.options.some(o => o.seats) ? ', full classes last' : ''}</summary><div class="optlist tall">` +
     x.options.slice(0, 200).map(o => optRow(x.groupKey, o.code, `${o.rec ? 'recommended · ' : ''}${seatTag(o)}${o.title} · ${o.units} u${o.grade ? ' · ' + o.grade.text : ''}`, 'select', o.rec ? 'rec' : '', undefined, term)).join('') +
     (x.options.length > 200 ? `<p class="muted small">Showing 200 of ${x.options.length}. Open the slot to filter the full list.</p>` : '') + '</div></details>';
@@ -502,14 +505,14 @@
     };
     renderCfStatus();
     renderConstraints();
-    const cur = S.model.current || [], now = !cur.length ? '' : `<div class="term now" data-term="${esc(S.model.currentTerm)}">
+    const cur = S.model.current || [], now = !cur.length ? '' : `<div class="term now" data-drop="plan" data-term="${esc(S.model.currentTerm)}">
       <div class="term-h"><b>${esc(S.model.currentTerm)} · now</b><span>${esc(cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
-      ${cur.map(c => `<button class="pchip s-${esc(shown(nm[c] || {}))}" data-node="${esc(c)}"><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc((nm[c] || {}).units ?? '')} u · ${(nm[c] || {}).enrolled ? 'enrolled' : 'in progress'}</small></button>`).join('')}
+      ${cur.map(c => enrolledChip(c, S.model.currentTerm, nm)).join('')}
     </div>`;
     $('#plan').innerHTML = now + (S.model.plan || []).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
-      <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units)} units</span></div>
+      <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units + (t.enrolled || []).reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
       ${t.beyondExpected ? '<span class="tag-late">past expected graduation</span>' : ''}
-      ${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
+      ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
     </div>`).join('') + ((S.model.plan || []).length ? '' : '<p class="muted pad">Nothing left to plan.</p>');
   }
 
@@ -538,7 +541,8 @@
       const open = nm[a.code] ? `data-node="${esc(a.code)}"` : a.groupKey ? `data-group="${esc(a.groupKey)}"` : '';
       return `<a href="#" class="nalt" draggable="true" data-drag="${esc(a.code)}"${a.groupKey && !nm[a.code] ? ` data-gk="${esc(a.groupKey)}"` : ''} ${open}><b>${esc(a.code)}</b><span>${esc(a.title)}</span><small>${esc(a.why)}${a.seats ? ' · ' + esc(a.seats) + ' only' : ''}</small>${a.grade ? `<small>${esc(a.grade.text)}</small>` : ''}</a>`;
     };
-    $('#next').innerHTML = r.picks.map((x, i) => {
+    const pt = (S.model.plan || []).find(t => t.term === r.term) || {};
+    $('#next').innerHTML = ((pt.enrolled || []).length ? `<div class="ncol"><div class="nrank">already enrolled</div>${enrolledChips(pt, nm)}</div>` : '') + r.picks.map((x, i) => {
       const n = nm[x.code] || {};
       const top = x.code.startsWith('CHOOSE: ')
         ? `<button class="pchip choose" ${n.pathChoiceKey ? `data-path="${esc(n.pathChoiceKey)}"` : `data-group="${esc(n.groupKey)}"`}><b>choose: ${esc(n.title)}</b><small>${esc(x.units)} u</small></button>`
@@ -571,6 +575,8 @@
     if (fail) { render(); return showToast(fail, null); }
     S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts;
     saveOpts(); S.model = settle(r.after); render();
+    const t = change.type === 'move' && S.parsed.taken[change.code], enr = t && (t.status || (t.grade === 'IP' ? 'ip' : 'done')) === 'ip';
+    if (enr) return showModal(r.diff, prev, `You are currently enrolled in <b>${esc(change.code)}</b> for ${esc(t.term)}. Moving it to ${esc(change.term)} means dropping it in ${esc(t.term)} and taking it in ${esc(change.term)}.`);
     if (r.diff.severity === 'major') return showModal(r.diff, prev);
     if (!/^un/.test(change.type)) showToast(changeText(change, r), prev);
   }
@@ -606,14 +612,14 @@
     t.hidden = false; S.toastPrev = prev;
     toastTimer = setTimeout(() => { t.hidden = true; S.toastPrev = null; }, 8000);
   }
-  function showModal(diff, prev) {
+  function showModal(diff, prev, note) {
     const li = xs => '<ul>' + xs.map(x => `<li>${x}</li>`).join('') + '</ul>';
     $('#toast').hidden = true;
-    $('#modal-b').innerHTML = `<p><b>Graduation</b> (last planned quarter): ${esc(diff.finalTermBefore || '—')} → ${esc(diff.finalTermAfter || '—')}</p>` +
+    $('#modal-b').innerHTML = (note ? `<p>${note}</p>` : '') + `<p><b>Graduation</b> (last planned quarter): ${esc(diff.finalTermBefore || '—')} → ${esc(diff.finalTermAfter || '—')}</p>` +
       (diff.pastExpected.length ? `<p><b>Now past expected graduation (${esc(S.model.expectedTerm)}):</b></p>${li(diff.pastExpected.map(esc))}` : '') +
       (diff.unschedulable.length ? `<p><b>Can no longer be scheduled:</b></p>${li(diff.unschedulable.map(esc))}` : '') +
       (diff.moved.length ? `<p><b>Courses that move:</b></p>${li(diff.moved.map(x => `${esc(shortCode(x.code))}: ${esc(x.from)} → ${esc(x.to)}`))}` : '');
-    openModal('This change causes scheduling problems', '<button type="button" class="btn primary" data-modal="undo">Undo</button><button type="button" class="btn" data-modal="continue">Continue anyway</button>', prev);
+    openModal(note ? (diff.severity === 'major' ? 'Move an enrolled class? It also causes scheduling problems' : 'Move an enrolled class?') : 'This change causes scheduling problems', '<button type="button" class="btn primary" data-modal="undo">Undo</button><button type="button" class="btn" data-modal="continue">Continue anyway</button>', prev);
   }
   function openModal(title, buttons, prev) {
     $('#modal-t').textContent = title; $('#modal-btns').innerHTML = buttons;
@@ -837,6 +843,7 @@
     if (z.dataset.drop === 'plan') {
       if (d.from === undefined || d.from === term) return;
       const n = nodeMap()[d.code], q = 'FWSU'[DARS.termIndex(term) % 4];
+      if (n.movedFrom === term) return tryChange({ type: 'unmove', code: d.code }); // an enrolled class dragged back to its own quarter
       return MODEL.offeredAt(n.code, n.offered, DARS.termIndex(term)) ? tryChange({ type: 'move', code: d.code, term }) : offerNearest(d.code, term);
     }
     if (d.from !== undefined || d.code === z.dataset.out) return; // "next" zones take alternates only
