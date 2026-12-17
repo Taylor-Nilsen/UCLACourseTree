@@ -462,6 +462,7 @@ t('real L&S transfer audit: substitutions, classes enrolled ahead, GE slots list
   const planned = mo.plan.flatMap(p => p.courses);
   assert.ok(!planned.includes('STATS 12')); // the audit took transfer STATS 10 for "STATISTICS 12, 13, OR LIFE SCIENCE 40"
   assert.ok(planned.includes('ENVIRON 175')); assert.ok(mo.nodes.some(n => n.code === 'STATS 10' && n.status === 'done'));
+  assert.equal(mo.currentTerm, 'FA26'); // audit dated 11/10/2026: fall is still on
   assert.equal(mo.plan[0].term, 'WI27'); assert.deepEqual(mo.plan[0].enrolled, ['GEOG 7', 'LIFESCI 7C']); assert.equal(mo.plan[0].courses.length, 2);
   assert.equal(mo.warnings.length, 2); assert.match(mo.warnings[0], /^CONCENTRATION DECLARATION REQUIRED/); assert.match(mo.warnings[1], /47 more upper-division units/);
   const slot = MODEL.nextQuarter(mo, 'SP27', opts).picks.find(x => x.code === 'GE: WRITING II');
@@ -518,12 +519,12 @@ t('seats: a full class is listed last, is never recommended or offered as an alt
   assert.match(mine.why, /full as of 2026-11-17$/); assert.equal(mine.seats, 'full');
   delete G.c['ZZ 10']; delete G.c['ZZ 11']; delete G.c['ZZ 12'];
 });
-t('nextQuarter: a class enrolled for the coming quarter is not a met prerequisite in that same quarter', () => {
+t('current term: the first unfinished quarter with enrolled classes; enrolled classes can be moved', () => {
   const p = synth([['A', 1, [zz('ZZ 22')]], ['B', 2, [zz('ZZ 10'), zz('ZZ 11')]]]);
   p.taken = { 'ZZ 21': { term: 'WI27', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 21' } }; // ZZ 22 needs ZZ 21 and runs in Winter only
   const mm = MODEL.build(p, { perQuarter: 2 }), codes = t => MODEL.nextQuarter(mm, t).picks.flatMap(x => [x.code, ...x.alts.map(a => a.code)]);
-  assert.deepEqual(mm.plan[0].enrolled, ['ZZ 21']); assert.equal(mm.nodes.find(x => x.code === 'ZZ 22').planned, 'WI28');
-  assert.ok(!codes('WI27').includes('ZZ 22'), codes('WI27').join()); assert.ok(codes('WI28').includes('ZZ 22'));
+  assert.equal(mm.currentTerm, 'WI27'); assert.equal(mm.auditTerm, 'FA26'); assert.deepEqual(mm.current, ['ZZ 21']); assert.equal(mm.plan[0].term, 'SP27');
+  assert.equal(mm.nodes.find(x => x.code === 'ZZ 22').planned, 'WI28'); assert.ok(codes('WI28').includes('ZZ 22'));
   // it is "enrolled", not in progress, and what needs it is locked, not ready
   assert.equal(mm.nodes.find(x => x.code === 'ZZ 21').enrolled, true); assert.equal(mm.nodes.find(x => x.code === 'ZZ 22').status, 'locked');
   const now = synth([['A', 1, [zz('ZZ 22')]], ['B', 2, [zz('ZZ 10'), zz('ZZ 11')]]]); // in progress this quarter: done by next quarter, so it counts
@@ -544,5 +545,36 @@ t('offered: a published term goes by its listing, other terms and unposted subje
   assert.deepEqual(slot.options.map(o => o.code), ['ZZ 10']); // ZZ 11 and ZZ 12 run most Winters but are not in this one
   assert.match(MODEL.build(p, { pins: { 'ZZ 11': 'WI27' } }).warnings.join(), /move of ZZ 11 to WI27: it is not offered in Winter 27 \(not in the Schedule of Classes/);
   delete G.listed;
+});
+t('expected graduation can be overridden; classes of the current quarter are listed', () => {
+  const p = synth([['R', 3, [zz('ZZ 10'), zz('ZZ 11'), zz('ZZ 12')]]]);
+  p.taken = { 'ZZ 21': { term: 'FA26', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 21' }, 'ZZ 22': { term: 'WI27', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 22' } };
+  const a = MODEL.build(p, { perQuarter: 1 });
+  assert.equal(a.expectedTerm, 'SP29'); assert.equal(a.currentTerm, 'FA26'); assert.deepEqual(a.current, ['ZZ 21']); assert.ok(a.plan.every(x => !x.beyondExpected));
+  const b = MODEL.build(p, { perQuarter: 1, expected: 'SP27' }); // WI27's one seat is the enrolled ZZ 22: SP27, FA27, WI28
+  assert.equal(b.expectedTerm, 'SP27'); assert.equal(b.auditExpected, 'SP29');
+  assert.deepEqual(b.plan.map(x => x.beyondExpected), [false, true, true]);
+  assert.equal(MODEL.build(p, { expected: 'junk' }).expectedTerm, 'SP29');
+});
+t('current term: a quarter with a posted grade or past its finals is over; an enrolled class can move to a later quarter', () => {
+  const p = synth([['B', 2, [zz('ZZ 10'), zz('ZZ 11')]]]);
+  p.student.auditDate = '11/20/2026';
+  p.taken = { 'ZZ 21': { term: 'FA26', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 21' }, 'ZZ 12': { term: 'WI27', units: 4, grade: 'IP', status: 'ip', title: 'ZZ 12' } };
+  assert.equal(MODEL.build(p, {}).currentTerm, 'FA26'); // mid-fall
+  p.student.auditDate = '12/16/2026'; assert.equal(MODEL.build(p, {}).currentTerm, 'WI27'); // winter break
+  p.student.auditDate = '11/20/2026'; p.taken['ZZ 13'] = { term: 'FA26', units: 4, grade: 'A', status: 'done', title: 'ZZ 13' };
+  const m2 = MODEL.build(p, { perQuarter: 2 }); assert.equal(m2.currentTerm, 'WI27'); assert.deepEqual(m2.current, ['ZZ 12']); // a fall grade is posted
+  const mv = MODEL.previewChange(p, { perQuarter: 2 }, { type: 'move', code: 'ZZ 12', term: 'SP27' });
+  assert.deepEqual(mv.after.current, []); assert.deepEqual(mv.after.plan.find(x => x.term === 'SP27').enrolled, ['ZZ 12']);
+  assert.equal(mv.after.nodes.find(x => x.code === 'ZZ 12').movedFrom, 'WI27');
+  // status stays what the audit says: in progress stays in progress when moved later, enrolled stays enrolled when moved into now
+  p.currentTerm = 'WI27'; const sv = MODEL.build(p, { pins: { 'ZZ 12': 'SP27' } }).nodes.find(x => x.code === 'ZZ 12');
+  assert.equal(sv.status, 'ip'); assert.equal(sv.enrolled, undefined); p.currentTerm = 'FA26';
+  assert.equal(mv.after.nodes.find(x => x.code === 'ZZ 12').enrolled, true);
+  assert.match(MODEL.build(p, { pins: { 'ZZ 12': 'FA26' } }).warnings.join(), /Ignored your move of ZZ 12 to FA26/);
+  // a planned class moved into the current quarter goes there, beside the enrolled ones; nothing else is added to it
+  const into = MODEL.build(p, { perQuarter: 2, pins: { 'ZZ 11': 'WI27' } });
+  assert.deepEqual(into.plan[0], { term: 'WI27', courses: ['ZZ 11'], units: 4, beyondExpected: false, enrolled: [] }); assert.equal(into.plan[1].term, 'SP27');
+  assert.ok(!into.warnings.some(w => /ZZ 11/.test(w)));
 });
 console.log(n + ' passed');

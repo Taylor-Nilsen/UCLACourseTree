@@ -61,7 +61,7 @@
   const saved = store.get('dars.opts') || {};
   const S = {
     parsed: null, model: null, tab: 'tree', zoom: 1, detail: null,
-    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer },
+    opts: { choices: saved.choices || {}, defers: saved.defers || {}, pins: saved.pins || {}, conflicts: saved.conflicts || [], perQuarter: saved.perQuarter || 4, useSummer: !!saved.useSummer, expected: saved.expected || '' },
     altOpen: {}, filters: {}, conflictFrom: null /* { code, term } while the user selects the other class */, modal: null,
   };
 
@@ -92,12 +92,26 @@
 
   function rebuild() {
     if (!window.MODEL) return showError('The planner (model.js) failed to load.');
-    try { S.model = MODEL.build(S.parsed, buildOpts()); }
+    try { S.model = settle(MODEL.build(S.parsed, buildOpts())); }
     catch (e) { console.error(e); return showError('Could not build a plan from this audit: ' + e.message); }
     render();
   }
 
-  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer });
+  const buildOpts = () => ({ choices: S.opts.choices, defers: S.opts.defers, pins: S.opts.pins, conflicts: S.opts.conflicts, perQuarter: S.opts.perQuarter, useSummer: S.opts.useSummer, expected: S.opts.expected });
+  // Drop constraints the model could not honor (a move it couldn't make, an ignored defer or conflict), so "Your scheduling
+  // constraints" only lists ones in force. Returns the model rebuilt without them.
+  function settle(m) {
+    for (let i = 0; i < 3; i++) {
+      const w = m.warnings || [], has = p => w.some(x => x.startsWith(p)), o = S.opts;
+      const pins = Object.keys(o.pins).filter(c => has(`Couldn't move ${c} to `) || has(`Ignored your move of ${c} `));
+      const defs = Object.keys(o.defers).filter(c => has(`Ignored your deferral of ${c}:`));
+      const cfs = o.conflicts.filter(c => !(m.conflictResolutions || []).some(r => r.term === c.term && r.a === c.a && r.b === c.b));
+      if (!pins.length && !defs.length && !cfs.length) return m;
+      pins.forEach(c => delete o.pins[c]); defs.forEach(c => delete o.defers[c]); o.conflicts = o.conflicts.filter(c => !cfs.includes(c));
+      saveOpts(); m = MODEL.build(S.parsed, buildOpts());
+    }
+    return m;
+  }
   function saveOpts() { store.set('dars.opts', S.opts); }
   function commit() { saveOpts(); rebuild(); }
 
@@ -172,6 +186,12 @@
     $('#empty').hidden = !!m; $('#app').hidden = !m;
     $('#pq').value = S.opts.perQuarter; $('#summer').checked = S.opts.useSummer;
     if (!m) return;
+    // graduate-by: the audit's expected term (default) or any quarter from the next one through 6 years out
+    const t0 = DARS.termIndex(m.currentTerm), terms = [];
+    if (t0 != null) for (let u = t0 + 1; u <= t0 + 24; u++) if (S.opts.useSummer || u % 4 !== 3) terms.push(DARS.termName(u));
+    if (S.opts.expected && !terms.includes(S.opts.expected)) terms.unshift(S.opts.expected);
+    $('#grad').innerHTML = `<option value="">${esc(m.auditExpected ? 'audit (' + m.auditExpected + ')' : 'audit')}</option>` +
+      terms.map(t => `<option value="${esc(t)}"${t === S.opts.expected ? ' selected' : ''}>${esc(t)}</option>`).join('');
     renderStats(); renderReqs(); renderTabs(); renderDetail();
   }
 
@@ -257,10 +277,12 @@
   };
   const aText = (code, term) => (want(code), (MODEL.gradeFor(code, term) || {}).text || '');
   const seatTag = o => o.seats ? `${o.seats} · ` : '';
+  const enrolledChip = (c, term, nm) => { const n = nm[c] || {};
+    return `<div class="pwrap" draggable="true" data-drag="${esc(c)}" data-from="${esc(term)}"><button class="pchip s-${esc(shown(n))}" data-node="${esc(c)}" title="${esc(STATUS[shown(n)])} (from your audit). Drag to move it to another quarter."><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc(n.units ?? '')} u · ${esc(STATUS[shown(n)].toLowerCase())}${n.movedFrom ? ' · moved from ' + esc(n.movedFrom) : ''}</small></button></div>`; };
+  const enrolledChips = (t, nm) => (t.enrolled || []).map(c => enrolledChip(c, t.term, nm)).join('');
   const termOptions = (x, term) => !x || !x.options.length ? '' : `<details class="alts" open><summary>${x.options.length} course${x.options.length === 1 ? '' : 's'} you could take in ${esc(term)}, most A's first${x.options.some(o => o.seats) ? ', full classes last' : ''}</summary><div class="optlist tall">` +
     x.options.slice(0, 200).map(o => optRow(x.groupKey, o.code, `${o.rec ? 'recommended · ' : ''}${seatTag(o)}${o.title} · ${o.units} u${o.grade ? ' · ' + o.grade.text : ''}`, 'select', o.rec ? 'rec' : '', undefined, term)).join('') +
     (x.options.length > 200 ? `<p class="muted small">Showing 200 of ${x.options.length}. Open the slot to filter the full list.</p>` : '') + '</div></details>';
-  const enrolledChips = (t, nm) => (t.enrolled || []).map(c => `<button class="pchip s-enrolled" data-node="${esc(c)}" title="Already enrolled for ${esc(t.term)}"><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc((nm[c] || {}).units ?? '')} u · enrolled</small></button>`).join('');
   function optionList(g) {
     const q = (S.filters[g.key] || '').trim().toUpperCase(), pinned = S.opts.choices[g.key] || [];
     const hits = (g.options || []).filter(c => !q || c.includes(q) || ((course(c) || {}).t || '').toUpperCase().includes(q));
@@ -483,11 +505,17 @@
     };
     renderCfStatus();
     renderConstraints();
-    $('#plan').innerHTML = (S.model.plan || []).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
+    // the current quarter: classes you are enrolled in, then classes you moved into it (not enrolled yet); always a drop target
+    const ct = S.model.currentTerm, cur = S.model.current || [], cp = (S.model.plan || []).find(t => t.term === ct) || { courses: [], units: 0 };
+    const now = !ct ? '' : `<div class="term now" data-drop="plan" data-term="${esc(ct)}">
+      <div class="term-h"><b>${esc(ct)} · now</b><span>${esc(cp.units + cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
+      ${cur.map(c => enrolledChip(c, ct, nm)).join('')}${cp.courses.map(c => chipFor(c, ct)).join('') || (cur.length ? '' : '<p class="muted small">No classes yet. Drag one here to take it this quarter.</p>')}
+    </div>`;
+    $('#plan').innerHTML = now + (S.model.plan || []).filter(t => t.term !== ct).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
       <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units + (t.enrolled || []).reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
       ${t.beyondExpected ? '<span class="tag-late">past expected graduation</span>' : ''}
       ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
-    </div>`).join('') || '<p class="muted pad">Nothing left to plan.</p>';
+    </div>`).join('') + ((S.model.plan || []).length ? '' : '<p class="muted pad">Nothing left to plan.</p>');
   }
 
   // a planned class (or GE slot) chip with » defer and ≠ conflict; while picking a conflict, the other classes that term are targets
@@ -510,7 +538,7 @@
   function renderNext() {
     const r = wantPicks(MODEL.nextQuarter(S.model, S.nextTerm, { defers: S.opts.defers })), nm = nodeMap();
     renderCfStatus();
-    $('#nextterm').innerHTML = r.terms.map(t => `<option value="${esc(t)}"${t === r.term ? ' selected' : ''}>${esc(t)}${t === r.terms[0] ? ' (next)' : ''}</option>`).join('');
+    $('#nextterm').innerHTML = r.terms.map(t => `<option value="${esc(t)}"${t === r.term ? ' selected' : ''}>${esc(t)}${t === S.model.currentTerm ? ' (now)' : t === r.terms.find(x => x !== S.model.currentTerm) ? ' (next)' : ''}</option>`).join('');
     const alt = a => {
       const open = nm[a.code] ? `data-node="${esc(a.code)}"` : a.groupKey ? `data-group="${esc(a.groupKey)}"` : '';
       return `<a href="#" class="nalt" draggable="true" data-drag="${esc(a.code)}"${a.groupKey && !nm[a.code] ? ` data-gk="${esc(a.groupKey)}"` : ''} ${open}><b>${esc(a.code)}</b><span>${esc(a.title)}</span><small>${esc(a.why)}${a.seats ? ' · ' + esc(a.seats) + ' only' : ''}</small>${a.grade ? `<small>${esc(a.grade.text)}</small>` : ''}</a>`;
@@ -533,8 +561,7 @@
     box.hidden = !d.length && !p.length && !cs.length;
     const x = (attrs, label) => `<button type="button" class="cx" ${attrs} aria-label="${esc(label)}" title="${esc(label)}">×</button>`;
     box.innerHTML = box.hidden ? '' : '<h3>Your scheduling constraints</h3><ul>' +
-      p.map(([c, t]) => { const w = (S.model.warnings || []).find(w => w.includes(` ${c} to ${t}:`));
-        return `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}${w ? `<br><small class="muted">${esc(w)}</small>` : ''}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`; }).join('') +
+      p.map(([c, t]) => `<li><span>Move <b>${esc(c)}</b> to ${esc(t)}</span>${x(`data-unmove="${esc(c)}"`, 'Remove move of ' + c)}</li>`).join('') +
       d.map(([c, t]) => `<li><span>Defer <b>${esc(c)}</b> to ${esc(t)} or later</span>${x(`data-undefer="${esc(c)}"`, 'Remove deferral of ' + c)}</li>`).join('') +
       cs.map((c, i) => { const r = res.find(r => r.term === c.term && r.a === c.a && r.b === c.b);
         return `<li><span>Conflict in ${esc(c.term)}: <b>${esc(c.a)}</b> and <b>${esc(c.b)}</b><br><small class="muted">${esc(r ? r.why : 'Ignored: one of these is no longer in the plan.')}</small></span>${x(`data-unconflict="${i}"`, `Remove conflict between ${c.a} and ${c.b}`)}</li>`; }).join('') + '</ul>';
@@ -545,10 +572,23 @@
   function tryChange(change, prev = { opts: JSON.parse(JSON.stringify(S.opts)), model: S.model }) {
     let r;
     try { r = MODEL.previewChange(S.parsed, buildOpts(), change); } catch (e) { console.error(e); return showError('Could not apply that change: ' + e.message); }
-    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts; S.conflictFrom = null;
-    saveOpts(); S.model = r.after; render();
+    S.conflictFrom = null;
+    const fail = failText(change, r);
+    if (fail) { render(); return showToast(fail, null); }
+    S.opts.defers = r.opts.defers; S.opts.pins = r.opts.pins; S.opts.conflicts = r.opts.conflicts;
+    saveOpts(); S.model = settle(r.after); render();
+    const t = change.type === 'move' && S.parsed.taken[change.code], enr = t && (t.status || (t.grade === 'IP' ? 'ip' : 'done')) === 'ip';
+    if (enr) return showModal(r.diff, prev, `You are currently enrolled in <b>${esc(change.code)}</b> for ${esc(t.term)}. Moving it to ${esc(change.term)} means dropping it in ${esc(t.term)} and taking it in ${esc(change.term)}.`);
     if (r.diff.severity === 'major') return showModal(r.diff, prev);
     if (!/^un/.test(change.type)) showToast(changeText(change, r), prev);
+  }
+  // why a defer / move / conflict could not be made at all (null when it was)
+  function failText(ch, r) {
+    const w = r.after.warnings || [];
+    if (ch.type === 'move' || ch.type === 'swapIn') return w.find(x => x.startsWith(`Couldn't move ${ch.code} `) || x.startsWith(`Ignored your move of ${ch.code} `)) || null;
+    if (ch.type === 'defer') return r.diff.moved.some(x => x.code === ch.code) ? null : `${ch.code} could not be deferred.`;
+    if (ch.type === 'conflict') return (r.after.conflictResolutions || []).some(x => x.term === ch.term && x.a === ch.a && x.b === ch.b) ? null : w.find(x => x.startsWith('Ignored your conflict between ' + ch.a)) || 'That conflict could not be saved.';
+    return null;
   }
   function changeText(ch, r) {
     const mv = r.diff.moved, own = mv.find(x => x.code === ch.code);
@@ -570,18 +610,18 @@
   function showToast(text, prev) {
     const t = $('#toast');
     clearTimeout(toastTimer);
-    t.innerHTML = `<span>${esc(text)}</span><button type="button" class="btn sm" data-toastundo>Undo</button>`;
+    t.innerHTML = `<span>${esc(text)}</span>` + (prev ? '<button type="button" class="btn sm" data-toastundo>Undo</button>' : '');
     t.hidden = false; S.toastPrev = prev;
     toastTimer = setTimeout(() => { t.hidden = true; S.toastPrev = null; }, 8000);
   }
-  function showModal(diff, prev) {
+  function showModal(diff, prev, note) {
     const li = xs => '<ul>' + xs.map(x => `<li>${x}</li>`).join('') + '</ul>';
     $('#toast').hidden = true;
-    $('#modal-b').innerHTML = `<p><b>Graduation</b> (last planned quarter): ${esc(diff.finalTermBefore || '—')} → ${esc(diff.finalTermAfter || '—')}</p>` +
+    $('#modal-b').innerHTML = (note ? `<p>${note}</p>` : '') + `<p><b>Graduation</b> (last planned quarter): ${esc(diff.finalTermBefore || '—')} → ${esc(diff.finalTermAfter || '—')}</p>` +
       (diff.pastExpected.length ? `<p><b>Now past expected graduation (${esc(S.model.expectedTerm)}):</b></p>${li(diff.pastExpected.map(esc))}` : '') +
       (diff.unschedulable.length ? `<p><b>Can no longer be scheduled:</b></p>${li(diff.unschedulable.map(esc))}` : '') +
       (diff.moved.length ? `<p><b>Courses that move:</b></p>${li(diff.moved.map(x => `${esc(shortCode(x.code))}: ${esc(x.from)} → ${esc(x.to)}`))}` : '');
-    openModal('This change causes scheduling problems', '<button type="button" class="btn primary" data-modal="undo">Undo</button><button type="button" class="btn" data-modal="continue">Continue anyway</button>', prev);
+    openModal(note ? (diff.severity === 'major' ? 'Move an enrolled class? It also causes scheduling problems' : 'Move an enrolled class?') : 'This change causes scheduling problems', '<button type="button" class="btn primary" data-modal="undo">Undo</button><button type="button" class="btn" data-modal="continue">Continue anyway</button>', prev);
   }
   function openModal(title, buttons, prev) {
     $('#modal-t').textContent = title; $('#modal-btns').innerHTML = buttons;
@@ -595,7 +635,7 @@
     const n = nodeMap()[code], ti = DARS.termIndex(term), t0 = DARS.termIndex(S.model.currentTerm);
     const okAt = u => (S.opts.useSummer || u % 4 !== 3) && MODEL.offeredAt(n.code, n.offered, u);
     let before = null, after = null;
-    for (let u = ti - 1; u > t0 && before == null; u--) if (okAt(u)) before = u;
+    for (let u = ti - 1; u >= t0 && before == null; u--) if (okAt(u)) before = u;
     for (let u = ti + 1; u <= ti + 8 && after == null; u++) if (okAt(u)) after = u;
     const QN = { F: 'Fall', W: 'Winter', S: 'Spring', U: 'Summer' }, b = (u, w) => u == null ? '' : `<button type="button" class="btn${w === 'after' ? '' : ' primary'}" data-moveto="${esc(DARS.termName(u))}" data-code="${esc(code)}">${esc(DARS.termName(u))} (${w})</button>`;
     $('#toast').hidden = true;
@@ -805,6 +845,7 @@
     if (z.dataset.drop === 'plan') {
       if (d.from === undefined || d.from === term) return;
       const n = nodeMap()[d.code], q = 'FWSU'[DARS.termIndex(term) % 4];
+      if (n.movedFrom === term) return tryChange({ type: 'unmove', code: d.code }); // an enrolled class dragged back to its own quarter
       return MODEL.offeredAt(n.code, n.offered, DARS.termIndex(term)) ? tryChange({ type: 'move', code: d.code, term }) : offerNearest(d.code, term);
     }
     if (d.from !== undefined || d.code === z.dataset.out) return; // "next" zones take alternates only
@@ -831,6 +872,7 @@
     const t = e.target;
     if (t.id === 'pq') { S.opts.perQuarter = Math.min(6, Math.max(3, parseInt(t.value, 10) || 4)); t.value = S.opts.perQuarter; if (S.parsed) commit(); else saveOpts(); return; }
     if (t.id === 'nextterm') { S.nextTerm = t.value; return renderNext(); }
+    if (t.id === 'grad') { S.opts.expected = t.value; if (S.parsed) commit(); else saveOpts(); return; }
     if (t.id === 'summer') { S.opts.useSummer = t.checked; if (S.parsed) commit(); else saveOpts(); return; }
     if (t.matches('input[type=file]') && t.files[0]) {
       const f = t.files[0]; t.value = '';
