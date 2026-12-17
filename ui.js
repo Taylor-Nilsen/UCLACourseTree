@@ -280,7 +280,6 @@
   const termOptions = (x, term) => !x || !x.options.length ? '' : `<details class="alts" open><summary>${x.options.length} course${x.options.length === 1 ? '' : 's'} you could take in ${esc(term)}, most A's first${x.options.some(o => o.seats) ? ', full classes last' : ''}</summary><div class="optlist tall">` +
     x.options.slice(0, 200).map(o => optRow(x.groupKey, o.code, `${o.rec ? 'recommended · ' : ''}${seatTag(o)}${o.title} · ${o.units} u${o.grade ? ' · ' + o.grade.text : ''}`, 'select', o.rec ? 'rec' : '', undefined, term)).join('') +
     (x.options.length > 200 ? `<p class="muted small">Showing 200 of ${x.options.length}. Open the slot to filter the full list.</p>` : '') + '</div></details>';
-  const enrolledChips = (t, nm) => (t.enrolled || []).map(c => `<button class="pchip s-enrolled" data-node="${esc(c)}" title="Already enrolled for ${esc(t.term)}"><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc((nm[c] || {}).units ?? '')} u · enrolled</small></button>`).join('');
   function optionList(g) {
     const q = (S.filters[g.key] || '').trim().toUpperCase(), pinned = S.opts.choices[g.key] || [];
     const hits = (g.options || []).filter(c => !q || c.includes(q) || ((course(c) || {}).t || '').toUpperCase().includes(q));
@@ -505,12 +504,12 @@
     renderConstraints();
     const cur = S.model.current || [], now = !cur.length ? '' : `<div class="term now" data-term="${esc(S.model.currentTerm)}">
       <div class="term-h"><b>${esc(S.model.currentTerm)} · now</b><span>${esc(cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
-      ${cur.map(c => `<button class="pchip s-ip" data-node="${esc(c)}" title="In progress this quarter"><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc((nm[c] || {}).units ?? '')} u · in progress</small></button>`).join('')}
+      ${cur.map(c => `<button class="pchip s-${esc(shown(nm[c] || {}))}" data-node="${esc(c)}"><b>${esc(c)}</b><span>${esc(titleOf(c, nm))}</span><small>${esc((nm[c] || {}).units ?? '')} u · ${(nm[c] || {}).enrolled ? 'enrolled' : 'in progress'}</small></button>`).join('')}
     </div>`;
     $('#plan').innerHTML = now + (S.model.plan || []).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
-      <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units + (t.enrolled || []).reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
+      <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units)} units</span></div>
       ${t.beyondExpected ? '<span class="tag-late">past expected graduation</span>' : ''}
-      ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
+      ${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
     </div>`).join('') + ((S.model.plan || []).length ? '' : '<p class="muted pad">Nothing left to plan.</p>');
   }
 
@@ -539,8 +538,7 @@
       const open = nm[a.code] ? `data-node="${esc(a.code)}"` : a.groupKey ? `data-group="${esc(a.groupKey)}"` : '';
       return `<a href="#" class="nalt" draggable="true" data-drag="${esc(a.code)}"${a.groupKey && !nm[a.code] ? ` data-gk="${esc(a.groupKey)}"` : ''} ${open}><b>${esc(a.code)}</b><span>${esc(a.title)}</span><small>${esc(a.why)}${a.seats ? ' · ' + esc(a.seats) + ' only' : ''}</small>${a.grade ? `<small>${esc(a.grade.text)}</small>` : ''}</a>`;
     };
-    const pt = (S.model.plan || []).find(t => t.term === r.term) || {};
-    $('#next').innerHTML = ((pt.enrolled || []).length ? `<div class="ncol"><div class="nrank">already enrolled</div>${enrolledChips(pt, nm)}</div>` : '') + r.picks.map((x, i) => {
+    $('#next').innerHTML = r.picks.map((x, i) => {
       const n = nm[x.code] || {};
       const top = x.code.startsWith('CHOOSE: ')
         ? `<button class="pchip choose" ${n.pathChoiceKey ? `data-path="${esc(n.pathChoiceKey)}"` : `data-group="${esc(n.groupKey)}"`}><b>choose: ${esc(n.title)}</b><small>${esc(x.units)} u</small></button>`

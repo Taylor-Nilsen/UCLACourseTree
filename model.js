@@ -341,10 +341,12 @@
     const order = real.slice().sort((a, b) => height(b.code) - height(a.code) || kids.get(b.code).length - kids.get(a.code).length || b.units - a.units);
     // expected graduation: the user's own term (opts.expected) when it is a real term, else the audit's
     const expTerm = opts.expected && DARS.termIndex(opts.expected) != null ? opts.expected : parsed.student.expected;
-    const exp = DARS.termIndex(expTerm), t0 = DARS.termIndex(parsed.currentTerm), NONE = new Set();
-    // classes already enrolled for a later quarter (WI27 on a FA26 audit) take seats there and only count as prereqs after it
-    const ahead = Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && DARS.termIndex(x.term) > t0).map(([c, x]) => [c, DARS.termIndex(x.term)]);
-    const have0 = Object.keys(taken).filter(c => !ahead.some(a => a[0] === c));
+    // current term: the latest quarter you have classes enrolled in (WI27 when a FA26 audit lists WI27 registrations), else the audit's.
+    // Planning starts the quarter after it.
+    const nowT = Math.max(DARS.termIndex(parsed.currentTerm) ?? -Infinity, ...Object.values(taken).filter(x => st(x) === 'ip' && !x.subst).map(x => DARS.termIndex(x.term) ?? -Infinity));
+    const nowTerm = Number.isFinite(nowT) ? DARS.termName(nowT) : parsed.currentTerm;
+    const exp = DARS.termIndex(expTerm), t0 = DARS.termIndex(nowTerm), NONE = new Set();
+    const have0 = Object.keys(taken);
     const usable = t => opts.useSummer || qOf(t) !== 'U';
     // notBefore: code -> earliest term index (defers, what-if slips); ban: code -> term indexes it may not use (conflicts);
     // pins: code -> term index the user moved it to. A pinned course waits for that term and takes a seat first there (even past
@@ -355,8 +357,7 @@
       while ((left.length || sl.length) && quarters < 16) {
         if (!usable(++t)) continue;
         quarters++;
-        const seats = per - ahead.filter(a => a[1] === t).length;
-        for (const [c, at] of ahead) if (at < t) have.add(c);
+        const seats = per;
         const ok = n => offeredAt(n.code, n.offered, t) && !(ban.get(n.code) || NONE).has(t) && n.prereqs.every(grp => grp.some(x => have.has(x)));
         const picks = left.concat(sl).filter(n => pins.get(n.code) === t && ok(n)), free = n => !picks.includes(n) && !(pins.get(n.code) > t);
         for (const n of left) {
@@ -458,8 +459,7 @@
     for (const [c, t] of cur.at) nodes.get(c).planned = DARS.termName(t);
     for (const [c, t] of PINS) if (cur.at.get(c) !== t) warnings.push(`Couldn't move ${c} to ${tn(t)}: ${(ban.get(c) || NONE).has(t) ? 'a conflict you marked moves it out' : 'its prerequisites are not done before then'}.`);
     order.forEach((n, i) => { n.priority = i; n.unlocks = unlocks(n.code); });
-    const plan = cur.plan.map(({ t, picks }) => ({ term: DARS.termName(t), courses: picks.map(n => n.code), units: picks.reduce((u, n) => u + n.units, 0), beyondExpected: t > exp,
-      enrolled: ahead.filter(a => a[1] === t).map(a => a[0]) }));
+    const plan = cur.plan.map(({ t, picks }) => ({ term: DARS.termName(t), courses: picks.map(n => n.code), units: picks.reduce((u, n) => u + n.units, 0), beyondExpected: t > exp }));
     // parts of the degree the audit could not list, and unit totals the listed courses do not reach
     warnings.push(...(parsed.notices || []));
     const upper = n => numOf((DARS.splitCode(n.code) || {}).num) >= 100 ||
@@ -471,9 +471,9 @@
     for (const gr of groups) for (const k of Object.keys(gr)) if (k[0] === '_') delete gr[k];
     const plannedUnits = plan.reduce((u, p) => u + p.units, 0);
     return {
-      currentTerm: parsed.currentTerm, expectedTerm: expTerm, auditExpected: parsed.student.expected,
-      // classes in progress this quarter (the audit's current term): shown as the plan's first column, not part of `plan`
-      current: Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && x.term === parsed.currentTerm).map(([c]) => c), warnings, groups, pathChoices, conflictResolutions,
+      currentTerm: nowTerm, auditTerm: parsed.currentTerm, expectedTerm: expTerm, auditExpected: parsed.student.expected,
+      // classes enrolled in the current term: shown as the plan's first column, not part of `plan`
+      current: Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && x.term === nowTerm).map(([c]) => c), warnings, groups, pathChoices, conflictResolutions,
       nodes: [...nodes.values()], edges, plan,
       stats: { unitsEarned: Object.values(parsed.taken).filter(x => st(x) === 'done' && !x.via && !x.subst).reduce((u, x) => u + x.units, 0),
         unitsNeeded: parsed.unitsNeeded, plannedUnits, coursesRemaining: plan.reduce((n, p) => n + p.courses.length, 0) },

@@ -51,8 +51,8 @@ already used in parser.js and data/ucla-courses.js.
         defers: { [code]: 'WI28' /* not before that term */ }, conflicts: [{ a, b, term: 'WI28' }], perQuarter: 4, useSummer: false }`
 ```
 model = {
-  currentTerm, expectedTerm /* opts.expected when it is a valid term, else the audit's */, auditExpected /* the audit's */,
-  current: string[] /* classes in progress in currentTerm; the UI shows them as a "now" column before the plan */, warnings: string[],
+  currentTerm /* latest quarter with enrolled (in-progress) classes, else the audit's */, auditTerm /* the audit's */, expectedTerm /* opts.expected when it is a valid term, else the audit's */, auditExpected /* the audit's */,
+  current: string[] /* classes enrolled in currentTerm; the UI shows them as a "now" column before the plan */, warnings: string[],
   groups: [{ key, section, name, need, taken: string[],
              chosen: [{ code, auto: boolean, why: string }],           // what the plan uses (auto:false = selected by the user)
              alternatives: [{ code, ready: boolean, unmet: number, why: string }], // choice groups only, see below
@@ -78,11 +78,10 @@ model = {
                                   puts a course past expected graduation that was not, or leaves one unscheduled */,
             criticalWhy?: string /* what slipping it pushes back: "your last quarter to FA29, past expected graduation" | "X past expected graduation" */,
             slack?: number /* planned course: offered quarters it can slip with none of those effects, 0..4 (4 = 4 or more) */,
-            enrolled?: true /* status 'ip' but registered for a quarter after currentTerm: shown as "Enrolled"; it does not make a course ready */,
+            enrolled?: true /* status 'ip' but registered for a quarter after the audit's term: shown as "Enrolled"; it does not make a course ready */,
             prereqs: string[][] }],
   edges: [{ from, to }],            // prerequisite -> course, only between nodes present
-  plan:  [{ term: 'WI27', courses: string[], units: number /* of `courses` */, beyondExpected: boolean,
-            enrolled: string[] /* in-progress classes the audit lists for this later quarter; they take seats and are not in `courses` */ }],
+  plan:  [{ term: 'WI27', courses: string[], units: number /* of `courses` */, beyondExpected: boolean }],
   conflictResolutions: [{ a, b, term, kept: string|null, moved: string|null, movedTo: string|null /* term */, filledBy: string|null, why: string }],
   stats: { unitsEarned, unitsNeeded, plannedUnits, coursesRemaining }
 }
