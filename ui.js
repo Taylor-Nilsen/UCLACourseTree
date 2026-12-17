@@ -511,10 +511,15 @@
       <div class="term-h"><b>${esc(ct)} · now</b><span>${esc(cp.units + cur.reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
       ${cur.map(c => enrolledChip(c, ct, nm)).join('')}${cp.courses.map(c => chipFor(c, ct)).join('') || (cur.length ? '' : '<p class="muted small">No classes yet. Drag one here to take it this quarter.</p>')}
     </div>`;
-    $('#plan').innerHTML = now + (S.model.plan || []).filter(t => t.term !== ct).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
+    // every quarter from the next one through expected graduation gets a column, empty or not; planned ones past it follow
+    const byTerm = new Map((S.model.plan || []).map(t => [t.term, t])), t0 = DARS.termIndex(ct), te = DARS.termIndex(S.model.expectedTerm), cols = [];
+    if (t0 != null && te != null) for (let u = t0 + 1; u <= te; u++) if (S.opts.useSummer || u % 4 !== 3) cols.push(DARS.termName(u));
+    for (const t of byTerm.keys()) if (t !== ct && !cols.includes(t)) cols.push(t);
+    cols.sort((a, b) => DARS.termIndex(a) - DARS.termIndex(b));
+    $('#plan').innerHTML = now + cols.map(c => byTerm.get(c) || { term: c, courses: [], units: 0, beyondExpected: false, enrolled: [] }).map(t => `<div class="term${t.beyondExpected ? ' late' : ''}" data-drop="plan" data-term="${esc(t.term)}">
       <div class="term-h"><b>${esc(t.term)}</b><span>${esc(t.units + (t.enrolled || []).reduce((u, c) => u + ((nm[c] || {}).units || 0), 0))} units</span></div>
       ${t.beyondExpected ? '<span class="tag-late">past expected graduation</span>' : ''}
-      ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('') || '<p class="muted small">No courses</p>'}
+      ${enrolledChips(t, nm)}${t.courses.map(c => chipFor(c, t.term)).join('')}${t.courses.length || (t.enrolled || []).length ? '' : '<p class="muted small">No classes planned. Drag one here.</p>'}
     </div>`).join('') + ((S.model.plan || []).length ? '' : '<p class="muted pad">Nothing left to plan.</p>');
   }
 
