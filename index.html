@@ -178,6 +178,7 @@ button, input { font: inherit; color: inherit; }
 .plan { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
 .term { flex: 0 0 210px; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .term.late { border-color: var(--block); }
+.term.now { border-style: dashed; }
 .term-h { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .term-h span { color: var(--muted); font-size: 12px; }
 .tag-late { display: inline-block; font-size: 11px; color: #fff; background: var(--block); border-radius: 10px; padding: 1px 8px; margin-bottom: 6px; }
@@ -265,6 +266,7 @@ button, input { font: inherit; color: inherit; }
   <button class="btn" data-sample>Load sample audit</button>
   <label class="ctl">courses per quarter <input type="number" id="pq" min="3" max="6" value="4"></label>
   <label class="ctl"><input type="checkbox" id="summer"> use summer</label>
+  <label class="ctl">graduate by <select id="grad"><option value="">audit</option></select></label>
   <span id="busy" aria-live="polite"></span>
 </header>
 <div id="error" class="error" role="alert" hidden></div>

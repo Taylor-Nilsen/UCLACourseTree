@@ -51,7 +51,8 @@ already used in parser.js and data/ucla-courses.js.
         defers: { [code]: 'WI28' /* not before that term */ }, conflicts: [{ a, b, term: 'WI28' }], perQuarter: 4, useSummer: false }`
 ```
 model = {
-  currentTerm, expectedTerm, warnings: string[],
+  currentTerm, expectedTerm /* opts.expected when it is a valid term, else the audit's */, auditExpected /* the audit's */,
+  current: string[] /* classes in progress in currentTerm; the UI shows them as a "now" column before the plan */, warnings: string[],
   groups: [{ key, section, name, need, taken: string[],
              chosen: [{ code, auto: boolean, why: string }],           // what the plan uses (auto:false = selected by the user)
              alternatives: [{ code, ready: boolean, unmet: number, why: string }], // choice groups only, see below
@@ -185,6 +186,9 @@ applied, ready to persist). `change`: `{ type: 'defer', code }` (to the next off
 unschedulable: string[] /* planned before, not after */, severity }`. `severity` is `'major'` when the last planned term
 moves later, a course becomes past expected or unschedulable, or 3+ other courses move (the changed course(s) and
 `GE:`/`CHOOSE:` slots don't count); `'minor'` when 1-2 other courses move; else `'none'`.
+`opts.expected` (e.g. 'SP28', '' = the audit's): the expected graduation term used for `beyondExpected`, `critical` and severity.
+A defer, move or conflict the model can't make is not applied (the toast says why, no Undo); a stored one that stops being
+possible is dropped from opts, so "Your scheduling constraints" lists only constraints in force.
 UI: minor/none apply at once with an 8 s Undo toast; major applies and opens a modal ("This change causes scheduling
 problems", Undo focused, Esc = Undo, "Continue anyway"). Removing a constraint asks only when the removal is major.
 `MODEL.nextQuarter(model, term, { defers }) -> { term, terms, picks }` (pure, on a built model; the "What to take next" tab).
