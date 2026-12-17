@@ -365,17 +365,19 @@
     const exp = DARS.termIndex(expTerm), NONE = new Set();
     const ahead = Object.entries(taken).filter(([, x]) => st(x) === 'ip' && !x.subst && DARS.termIndex(x.term) > t0).map(([c, x]) => [c, DARS.termIndex(x.term)]);
     const have0 = Object.keys(taken).filter(c => !ahead.some(a => a[0] === c));
+    const nowIp = new Set(Object.entries(taken).filter(([, x]) => st(x) === 'ip' && x.term === nowTerm).map(([c]) => c));
     const usable = qOk;
     // notBefore: code -> earliest term index (defers, what-if slips); ban: code -> term indexes it may not use (conflicts);
     // pins: code -> term index the user moved it to. A pinned course waits for that term and takes a seat first there (even past
     // perQuarter) when it is offered, not banned and its prereqs are met; otherwise it is scheduled normally after it.
     function schedule(notBefore, ban, pins = PINS) {
-      const at = new Map(), plan = [], have = new Set(have0);
-      let left = order, sl = slots.slice(), t = t0, quarters = 0;
+      // the current quarter takes only classes you moved into it (pins); classes in progress in it are not prereqs for those
+      const at = new Map(), plan = [], have = new Set(have0.filter(c => !nowIp.has(c)));
+      let left = order, sl = slots.slice(), t = t0 - 1, quarters = 0;
       while ((left.length || sl.length) && quarters < 16) {
         if (!usable(++t)) continue;
-        quarters++;
-        const seats = per - ahead.filter(a => a[1] === t).length;
+        if (t > t0) { quarters++; nowIp.forEach(c => have.add(c)); }
+        const seats = t === t0 ? 0 : per - ahead.filter(a => a[1] === t).length;
         for (const [c, at] of ahead) if (at < t) have.add(c);
         const ok = n => offeredAt(n.code, n.offered, t) && !(ban.get(n.code) || NONE).has(t) && n.prereqs.every(grp => grp.some(x => have.has(x)));
         const picks = left.concat(sl).filter(n => pins.get(n.code) === t && ok(n)), free = n => !picks.includes(n) && !(pins.get(n.code) > t);
@@ -411,7 +413,7 @@
       const ti = DARS.termIndex(term), n = nodes.get(c);
       if (movedEnrolled.has(c) || taken[c] && st(taken[c]) === 'ip') continue; // handled above
       if (!todoSet.has(c)) warnings.push(`Ignored your move of ${c}: it is not in the plan.`);
-      else if (ti == null || ti <= t0 || !usable(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
+      else if (ti == null || ti < t0 || !usable(ti)) warnings.push(`Ignored your move of ${c} to ${term}: not a quarter the plan uses.`);
       else if (!offeredAt(n.code, n.offered, ti)) warnings.push(`Ignored your move of ${c} to ${term}: it is not offered in ${{ F: 'Fall', W: 'Winter', S: 'Spring', U: 'Summer' }[qOf(ti)]}${n.offered.includes(qOf(ti)) ? ` ${term.slice(2)} (not in the Schedule of Classes for that term)` : ''}.`);
       else { PINS.set(c, ti); notBefore.delete(c); }
     }

@@ -164,7 +164,7 @@ met in an earlier quarter, and not excluded by a constraint. It is re-run (not t
 - `pins[code] = term` (a drag-and-drop move): the course (or `GE:`/`CHOOSE:` slot) is not scheduled before `term`, and at `term`
   takes a seat first, even past `perQuarter`, when it is offered, not barred by a conflict and its prereqs are met; otherwise it is
   scheduled normally after `term` with the warning "Couldn't move X to T: ...". A pin beats a defer of the same code. A pin on a
-  code not in the plan, a term at or before `currentTerm` (or a summer without `useSummer`) or a quarter the course is not
+  code not in the plan, a term before `currentTerm` (or a summer without `useSummer`) or a quarter the course is not
   offered in is ignored with a warning ("Ignored your move of ..."). `critical`/`slack` slips drop the course's own pin.
 - `conflicts[i] = { a, b, term }`: a and b can't both sit in `term` (a section-time clash). Applied in array order. If both
   are planned there, the plan is built twice, once with a barred from `term` and once with b, and scored, in order, by:
@@ -187,6 +187,7 @@ unschedulable: string[] /* planned before, not after */, severity }`. `severity`
 moves later, a course becomes past expected or unschedulable, or 3+ other courses move (the changed course(s) and
 `GE:`/`CHOOSE:` slots don't count); `'minor'` when 1-2 other courses move; else `'none'`.
 `pins[code]` on a class you are enrolled in (status ip) moves the enrollment: it is taken as enrolled for that quarter (node `movedFrom` = its real quarter), if that quarter is the current one or later, used, and offered; else "Ignored your move of ...". The UI always asks first ("Move an enrolled class?" with the usual problems); dragging it back to its own quarter removes the move.
+The current term takes only pinned classes (dragged into it); in-progress classes of that term are not prereqs for them. The plan then lists that term first and the UI shows its classes in the "now" column.
 `opts.expected` (e.g. 'SP28', '' = the audit's): the expected graduation term used for `beyondExpected`, `critical` and severity.
 A defer, move or conflict the model can't make is not applied (the toast says why, no Undo); a stored one that stops being
 possible is dropped from opts, so "Your scheduling constraints" lists only constraints in force.

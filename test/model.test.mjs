@@ -568,5 +568,9 @@ t('current term: a quarter with a posted grade or past its finals is over; an en
   assert.deepEqual(mv.after.current, []); assert.deepEqual(mv.after.plan.find(x => x.term === 'SP27').enrolled, ['ZZ 12']);
   assert.equal(mv.after.nodes.find(x => x.code === 'ZZ 12').movedFrom, 'WI27');
   assert.match(MODEL.build(p, { pins: { 'ZZ 12': 'FA26' } }).warnings.join(), /Ignored your move of ZZ 12 to FA26/);
+  // a planned class moved into the current quarter goes there, beside the enrolled ones; nothing else is added to it
+  const into = MODEL.build(p, { perQuarter: 2, pins: { 'ZZ 11': 'WI27' } });
+  assert.deepEqual(into.plan[0], { term: 'WI27', courses: ['ZZ 11'], units: 4, beyondExpected: false, enrolled: [] }); assert.equal(into.plan[1].term, 'SP27');
+  assert.ok(!into.warnings.some(w => /ZZ 11/.test(w)));
 });
 console.log(n + ' passed');
