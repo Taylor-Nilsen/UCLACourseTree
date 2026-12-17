@@ -51,7 +51,7 @@ already used in parser.js and data/ucla-courses.js.
         defers: { [code]: 'WI28' /* not before that term */ }, conflicts: [{ a, b, term: 'WI28' }], perQuarter: 4, useSummer: false }`
 ```
 model = {
-  currentTerm /* latest quarter with enrolled (in-progress) classes, else the audit's */, auditTerm /* the audit's */, expectedTerm /* opts.expected when it is a valid term, else the audit's */, auditExpected /* the audit's */,
+  currentTerm /* earliest quarter with in-progress classes that is not over (a final grade of it is posted, or the audit is dated after its finals: ~Dec 14, Mar 22, Jun 14, Sep 15), else the audit date's quarter */, auditTerm /* the audit's */, expectedTerm /* opts.expected when it is a valid term, else the audit's */, auditExpected /* the audit's */,
   current: string[] /* classes enrolled in currentTerm; the UI shows them as a "now" column before the plan */, warnings: string[],
   groups: [{ key, section, name, need, taken: string[],
              chosen: [{ code, auto: boolean, why: string }],           // what the plan uses (auto:false = selected by the user)
@@ -81,7 +81,8 @@ model = {
             enrolled?: true /* status 'ip' but registered for a quarter after the audit's term: shown as "Enrolled"; it does not make a course ready */,
             prereqs: string[][] }],
   edges: [{ from, to }],            // prerequisite -> course, only between nodes present
-  plan:  [{ term: 'WI27', courses: string[], units: number /* of `courses` */, beyondExpected: boolean }],
+  plan:  [{ term: 'WI27', courses: string[], units: number /* of `courses` */, beyondExpected: boolean,
+            enrolled: string[] /* classes enrolled for this later quarter (or moved here); they take seats and are not in `courses` */ }],
   conflictResolutions: [{ a, b, term, kept: string|null, moved: string|null, movedTo: string|null /* term */, filledBy: string|null, why: string }],
   stats: { unitsEarned, unitsNeeded, plannedUnits, coursesRemaining }
 }
@@ -185,6 +186,7 @@ applied, ready to persist). `change`: `{ type: 'defer', code }` (to the next off
 unschedulable: string[] /* planned before, not after */, severity }`. `severity` is `'major'` when the last planned term
 moves later, a course becomes past expected or unschedulable, or 3+ other courses move (the changed course(s) and
 `GE:`/`CHOOSE:` slots don't count); `'minor'` when 1-2 other courses move; else `'none'`.
+`pins[code]` on a class you are enrolled in (status ip) moves the enrollment: it is taken as enrolled for that quarter (node `movedFrom` = its real quarter), if that quarter is the current one or later, used, and offered; else "Ignored your move of ...". The UI always asks first ("Move an enrolled class?" with the usual problems); dragging it back to its own quarter removes the move.
 `opts.expected` (e.g. 'SP28', '' = the audit's): the expected graduation term used for `beyondExpected`, `critical` and severity.
 A defer, move or conflict the model can't make is not applied (the toast says why, no Undo); a stored one that stops being
 possible is dropped from opts, so "Your scheduling constraints" lists only constraints in force.
