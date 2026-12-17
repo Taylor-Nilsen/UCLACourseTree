@@ -617,7 +617,8 @@
   function showToast(text, prev, bypass) {
     const t = $('#toast');
     clearTimeout(toastTimer);
-    t.innerHTML = `<span>${esc(text)}${bypass ? '<br>' + BYPASS : ''}</span>` + (prev ? '<button type="button" class="btn sm" data-toastundo>Undo</button>' : '');
+    t.innerHTML = `<span>${esc(text)}${bypass ? '<br>' + BYPASS : ''}</span>` + (prev ? '<button type="button" class="btn sm" data-toastundo>Undo</button>' : '') +
+      '<button type="button" class="tx" data-toastclose aria-label="Close" title="Close">×</button>';
     t.hidden = false; S.toastPrev = prev; S.bypass = bypass || null;
     toastTimer = setTimeout(() => { t.hidden = true; S.toastPrev = null; }, bypass ? 15000 : 8000);
   }
@@ -786,11 +787,12 @@
 
   // ---------- events ----------
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-act],[data-node],[data-group],[data-path],[data-take],[data-change],[data-tab],[data-zoom],[data-sample],[data-close],[data-diag],[data-defer],[data-conflict],[data-cfcancel],[data-undefer],[data-unconflict],[data-toastundo],[data-bypass],[data-modal],[data-moveto],[data-unmove]');
+    const t = e.target.closest('[data-act],[data-node],[data-group],[data-path],[data-take],[data-change],[data-tab],[data-zoom],[data-sample],[data-close],[data-diag],[data-defer],[data-conflict],[data-cfcancel],[data-undefer],[data-unconflict],[data-toastundo],[data-bypass],[data-toastclose],[data-modal],[data-moveto],[data-unmove]');
     if (!t) return;
     if (t.dataset.modal) return closeModal(t.dataset.modal === 'undo');
     if (t.dataset.moveto) { closeModal(false); return tryChange({ type: 'move', code: t.dataset.code, term: t.dataset.moveto }); }
     if (t.dataset.unmove) return tryChange({ type: 'unmove', code: t.dataset.unmove });
+    if (t.dataset.toastclose !== undefined) { clearTimeout(toastTimer); $('#toast').hidden = true; S.toastPrev = null; S.bypass = null; return; }
     if (t.dataset.bypass !== undefined) { const c = S.bypass; S.bypass = null; $('#toast').hidden = true; closeModal(false); return c && tryChange(Object.assign({}, c, { force: true })); }
     if (t.dataset.toastundo !== undefined) { const p = S.toastPrev; $('#toast').hidden = true; S.toastPrev = null; return p && undo(p); }
     if (t.dataset.cfcancel !== undefined) { S.conflictFrom = null; return renderTabs(); }
