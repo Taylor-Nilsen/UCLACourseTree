@@ -1,15 +1,15 @@
 # Parser fixtures (SYNTHETIC, plus one redacted real audit)
 
 Every file here is a **synthetic** UCLA DARS audit written by hand for tests. None is a real student's audit.
-They copy the layout of the two real audits in `sample/` (header block, program table, section / group / data /
+They copy the layout of the two real audits here (`real-eng-aerospace.json`, `real-eng-2.json`) (header block, program table, section / group / data /
 continuation / annotation columns, print chrome) and use line shapes documented for the CollegeSource u.achieve
 engine that UCLA DARS runs on. Course codes are plausible UCLA codes; program codes (`LS0598` etc.), counseling unit
 names and the requirement wording for non-engineering schools are invented. A synthetic fixture shows the parser
 handles a shape; it does not prove a real audit for that school prints the shape that way.
 
 Each file is `[{x, line}]`, the same format `DARS.linesFromItems` produces from a PDF. Column x positions follow one of
-three layouts: `dars` (the DARS site's own PDF, like `sample/dars-lines.json`), `print` (browser print with wider margins
-and page chrome, like `sample/dars-lines-2.json`) and `narrow` (smaller margins).
+three layouts: `dars` (the DARS site's own PDF, like `real-eng-aerospace.json`), `print` (browser print with wider margins
+and page chrome, like `real-eng-2.json`) and `narrow` (smaller margins).
 
 | File | Stands in for | Notable shapes |
 |---|---|---|

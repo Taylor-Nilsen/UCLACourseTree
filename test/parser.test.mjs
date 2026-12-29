@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { DARS } = require("../parser.js");
-const lines = JSON.parse(readFileSync(new URL('../sample/dars-lines.json', import.meta.url), 'utf8'));
+const lines = JSON.parse(readFileSync(new URL('./fixtures/real-eng-aerospace.json', import.meta.url), 'utf8'));
 const r = DARS.parse(lines);
 const sec = t => r.sections.find(s => s.title.startsWith(t));
 const grp = (s, n) => sec(s).groups.find(g => g.name.startsWith(n));
@@ -61,7 +61,7 @@ t('parseOptions shape', () => {
 t('termIndex', () => assert.equal(DARS.termIndex('WI27'), DARS.termIndex('FA26') + 1));
 
 // ---- sample 2: different print margins (headers x~88/112, data x~113), browser print chrome, OR) groups
-const r2 = DARS.parse(JSON.parse(readFileSync(new URL('../sample/dars-lines-2.json', import.meta.url), 'utf8')));
+const r2 = DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/real-eng-2.json', import.meta.url), 'utf8')));
 const sec2 = s => r2.sections.find(x => x.title.startsWith(s));
 const grp2 = (s, g) => sec2(s).groups.find(x => x.name.startsWith(g));
 t('sample2 header and units check', () => {
@@ -200,7 +200,7 @@ t('redact drops name/ID, school names and letter grades but still parses the sam
 // the section/group column difference (25 points) that the layout itself uses.
 t('fuzz: 500 mutations never throw; mild ones keep every requirement group', () => {
   let seed = 12345; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648), ri = n => Math.floor(rnd() * n);
-  const samples = [lines, JSON.parse(readFileSync(new URL('../sample/dars-lines-2.json', import.meta.url), 'utf8'))];
+  const samples = [lines, JSON.parse(readFileSync(new URL('./fixtures/real-eng-2.json', import.meta.url), 'utf8'))];
   const shape = r => r.sections.map(s => s.title + '|' + s.needSubgroups + '|' + s.groups.map(g => [g.name, g.needCourses, g.needUnits, g.options.length, !!g.orPrev].join(':')).join(';'));
   const base = samples.map(x => shape(DARS.parse(x)));
   const CHROME = ['10/16/26, 1:05 PM My Audit - Audit Results Tab', 'https://dars.ucla.edu/selfservice/audit/read.html?printerFriendly=true&id=X 3/9', 'Page 2 of 9', 'about:blank', '4/9'];

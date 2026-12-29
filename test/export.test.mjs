@@ -49,8 +49,8 @@ function check(file, opts = { perQuarter: 4 }) {
   return { m, html };
 }
 
-check('sample/dars-lines.json');
-const { html: h2 } = check('sample/dars-lines-2.json');
+check('test/fixtures/real-eng-aerospace.json');
+const { html: h2 } = check('test/fixtures/real-eng-2.json');
 t('pending decisions and choose slots', () => {
   assert.ok(h2.includes('Bioengineering Capstone: BIOENGR 177A + 177B, or BIOENGR 177C'));
   assert.ok(h2.includes('<i>Choose: Bioengineering Capstone</i>'));
@@ -61,7 +61,7 @@ t('term names', () => {
   assert.equal(EXPORT.termLabel('SU28'), 'Summer 2028');
 });
 t('long plans split the tree across pages', () => {
-  const parsed = DARS.parse(load('sample/dars-lines.json')), m = MODEL.build(parsed, { perQuarter: 3 });
+  const parsed = DARS.parse(load('test/fixtures/real-eng-aerospace.json')), m = MODEL.build(parsed, { perQuarter: 3 });
   const html = EXPORT.buildDocument(m, parsed), pages = (html.match(/<svg class="tree"/g) || []).length;
   assert.equal(pages, Math.ceil(m.plan.length / 6));
   if (pages > 1) assert.ok(html.includes('continued') && html.includes('Completed / earlier'));

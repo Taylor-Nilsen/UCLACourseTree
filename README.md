@@ -15,7 +15,7 @@ Upload your UCLA DARS degree-audit PDF and get a prerequisite "skill tree" plus 
 npm start
 ```
 
-Then open http://localhost:8080. You can also just open `index.html` in a browser. pdf.js is loaded from cdnjs, so you need a network connection to upload a PDF. There is a redacted sample audit behind "Load sample audit" if you want to try it without your own.
+Then open http://localhost:8080. You can also just open `index.html` in a browser. pdf.js is loaded from cdnjs, so you need a network connection to upload a PDF. There is a made-up sample audit (not a real student) behind "Load sample audit" if you want to try it without your own.
 
 Tests: `npm test` (needs Node, no dependencies).
 
