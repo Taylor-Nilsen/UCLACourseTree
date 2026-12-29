@@ -1,15 +1,15 @@
 # Parser fixtures (SYNTHETIC, plus one redacted real audit)
 
 Every file here is a **synthetic** UCLA DARS audit written by hand for tests. None is a real student's audit.
-They copy the layout of the two real audits in `sample/` (header block, program table, section / group / data /
+They copy the layout of the two real audits here (`real-eng-aerospace.json`, `real-eng-2.json`) (header block, program table, section / group / data /
 continuation / annotation columns, print chrome) and use line shapes documented for the CollegeSource u.achieve
 engine that UCLA DARS runs on. Course codes are plausible UCLA codes; program codes (`LS0598` etc.), counseling unit
 names and the requirement wording for non-engineering schools are invented. A synthetic fixture shows the parser
 handles a shape; it does not prove a real audit for that school prints the shape that way.
 
 Each file is `[{x, line}]`, the same format `DARS.linesFromItems` produces from a PDF. Column x positions follow one of
-three layouts: `dars` (the DARS site's own PDF, like `sample/dars-lines.json`), `print` (browser print with wider margins
-and page chrome, like `sample/dars-lines-2.json`) and `narrow` (smaller margins).
+three layouts: `dars` (the DARS site's own PDF, like `real-eng-aerospace.json`), `print` (browser print with wider margins
+and page chrome, like `real-eng-2.json`) and `narrow` (smaller margins).
 
 | File | Stands in for | Notable shapes |
 |---|---|---|
@@ -30,7 +30,9 @@ and page chrome, like `sample/dars-lines-2.json`) and `narrow` (smaller margins)
 Expected parse results for every file are in `test/parser.test.mjs` (`FIX`). When a real audit shows a shape these
 fixtures get wrong, add the real (redacted) lines as a new fixture rather than editing these to match.
 
-`real-ls-environmental-science-transfer.json` is the exception: a real Letters & Science transfer audit (Environmental Science BS,
+`real-eng-aerospace.json` and `real-eng-2.json` are real engineering audits with the name, ID and high school redacted, GPAs and grade points set to 3.000, grade-change notes, transfer schools, transfer course numbers, print times and the audit id replaced. The course-by-term record is kept because the tests assert on it.
+
+`real-ls-environmental-science-transfer.json` is the other exception: a real Letters & Science transfer audit (Environmental Science BS,
 Fall 2026 catalog), passed through `DARS.redact` with school names and the audit id replaced. It carries the shapes the synthetic
 files got wrong: a section header right after a units-only section, GE sub-groups with a `SELECT FROM` and no `NEEDS` line,
 `NEEDS: 1 Set / Course`, `[NOTE]` and `**HISTORICAL**` markers and `DEPARTMENT : ` labels inside course lists, the `IPPN` grade,

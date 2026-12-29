@@ -18,7 +18,7 @@ const zz = c => ({ dept: 'ZZ', num: c.split(' ')[1], alts: [c] }), zzOr = (...al
 const synth = groups => ({ student: { expected: 'SP29' }, currentTerm: 'FA26', unitsNeeded: 0, taken: {},
   sections: [{ title: 'S', needSubgroups: null, groups: groups.map(([name, needCourses, options]) => ({ name, needCourses, taken: [], notFrom: [], options })) }] });
 const offered = c => COURSES[c] && COURSES[c].off !== '';
-const parsed = DARS.parse(JSON.parse(readFileSync(new URL('../sample/dars-lines.json', import.meta.url), 'utf8')));
+const parsed = DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/real-eng-aerospace.json', import.meta.url), 'utf8')));
 const m = MODEL.build(parsed, { perQuarter: 4 });
 const grp = (mm, n) => mm.groups.find(g => g.name.startsWith(n) && g.selected !== false) || mm.groups.find(g => g.name.startsWith(n));
 const chosen = g => g.chosen.map(c => c.code);
@@ -80,7 +80,7 @@ t('writing: a required course that is also on the writing list satisfies it, no 
   assert.ok(!m.nodes.some(n => n.code.startsWith('CHOOSE: ENGINEERING WRITING')));
 });
 t('undeclared TBA holds slots in the plan (sample 2)', () => {
-  const m2 = MODEL.build(DARS.parse(JSON.parse(readFileSync(new URL('../sample/dars-lines-2.json', import.meta.url), 'utf8'))), { perQuarter: 4 });
+  const m2 = MODEL.build(DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/real-eng-2.json', import.meta.url), 'utf8'))), { perQuarter: 4 });
   const g = m2.groups.find(x => x.undeclared);
   assert.ok(g && g.choice && g.need === 3);
   assert.equal(m2.plan.flatMap(p => p.courses).filter(c => c.startsWith('CHOOSE: ' + g.name)).length, 3);
@@ -105,8 +105,8 @@ t('synthetic: OR-slot with both offered is its own choice; orPrev groups are alt
 });
 const QTR = { FA: 'F', WI: 'W', SP: 'S' };
 t('a course is only planned in quarters it is offered (both samples, 2-4 per quarter)', () => {
-  for (const f of ['dars-lines.json', 'dars-lines-2.json']) for (const pq of [2, 3, 4]) {
-    const mm = MODEL.build(DARS.parse(JSON.parse(readFileSync(new URL('../sample/' + f, import.meta.url), 'utf8'))), { perQuarter: pq });
+  for (const f of ['real-eng-aerospace.json', 'real-eng-2.json']) for (const pq of [2, 3, 4]) {
+    const mm = MODEL.build(DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/' + f, import.meta.url), 'utf8'))), { perQuarter: pq });
     let n = 0;
     for (const q of mm.plan) for (const c of q.courses) if (COURSES[c] && COURSES[c].off !== '?') {
       n++; assert.ok(COURSES[c].off.includes(QTR[q.term.slice(0, 2)]), `${f}: ${c} planned ${q.term}, offered ${JSON.stringify(COURSES[c].off)}`);
@@ -168,7 +168,7 @@ t('wildcards expand against COURSES and NOT FROM (codes and ranges) is honored',
   assert.ok(!cs.options.includes('COM SCI 188'));
 });
 // ---- paths: an alternative set is one decision made of whole-group paths
-const p2 = DARS.parse(JSON.parse(readFileSync(new URL('../sample/dars-lines-2.json', import.meta.url), 'utf8')));
+const p2 = DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/real-eng-2.json', import.meta.url), 'utf8')));
 const m2 = MODEL.build(p2, { perQuarter: 4 });
 const cap = m2.pathChoices.find(pc => pc.title === 'BIOENGINEERING CAPSTONE');
 const planned = mm => mm.plan.flatMap(p => p.courses);
@@ -397,8 +397,8 @@ t('defers / conflicts naming courses outside the plan are ignored with a warning
   assert.equal(mm.warnings.filter(w => /^Ignored your/.test(w)).length, 6, mm.warnings.join('\n'));
 });
 t('samples: a full build with criticality stays fast; critical courses carry a reason', () => {
-  for (const f of ['dars-lines.json', 'dars-lines-2.json']) {
-    const p = DARS.parse(JSON.parse(readFileSync(new URL('../sample/' + f, import.meta.url), 'utf8')));
+  for (const f of ['real-eng-aerospace.json', 'real-eng-2.json']) {
+    const p = DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/' + f, import.meta.url), 'utf8')));
     MODEL.build(p, { perQuarter: 4 }); // warm up
     const t0 = performance.now(), mm = MODEL.build(p, { perQuarter: 4 }), ms = performance.now() - t0;
     const pl = mm.nodes.filter(x => x.planned && !/^(GE|CHOOSE): /.test(x.code));
@@ -408,8 +408,8 @@ t('samples: a full build with criticality stays fast; critical courses carry a r
   }
 });
 t('nextQuarter: default term, importance order, alternates that can really be taken that quarter', () => {
-  for (const f of ['dars-lines.json', 'dars-lines-2.json']) {
-    const p = DARS.parse(JSON.parse(readFileSync(new URL('../sample/' + f, import.meta.url), 'utf8'))), mm = MODEL.build(p, { perQuarter: 4 });
+  for (const f of ['real-eng-aerospace.json', 'real-eng-2.json']) {
+    const p = DARS.parse(JSON.parse(readFileSync(new URL('./fixtures/' + f, import.meta.url), 'utf8'))), mm = MODEL.build(p, { perQuarter: 4 });
     const nd = new Map(mm.nodes.map(x => [x.code, x]));
     assert.equal(MODEL.nextQuarter(mm).term, mm.plan[0].term); assert.equal(MODEL.nextQuarter(mm, 'nope').term, mm.plan[0].term);
     for (const pl of mm.plan) {
